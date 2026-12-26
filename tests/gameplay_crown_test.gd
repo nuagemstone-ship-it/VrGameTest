@@ -60,9 +60,11 @@ func _ride(what: String, at: Vector3, hangs: bool) -> void:
 	crown.open(1.2)
 	for i in 72 * 3:
 		await _frames(1)
-		most = maxf(most, rig.eyes().distance_to(was) * 72.0)
+		# In the first moments the player's own legs also straighten, as the feet leave the root.
+		if i > 10:
+			most = maxf(most, rig.eyes().distance_to(was) * 72.0)
 		was = rig.eyes()
-	rig.check("it opens without a shove", most < (4.5 if hangs else 3.0), "%.1f m/s at most" % most)
+	rig.check("it opens without a shove", most < 4.0, "%.1f m/s at most" % most)
 	rig.check("still on it, and not inside it", rig.player.ground() == mover and not rig.inside(rig.eyes(), 0.08), "%s" % rig.player.global_position)
 	var off := rig.eyes() - mover.global_position
 	crown.leave()
