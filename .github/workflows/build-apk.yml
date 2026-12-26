@@ -66,10 +66,10 @@ jobs:
 
       - name: Import and test
         run: |
-          godot --headless --import
+          timeout 600 godot --headless --import
           for t in tests/*_test.gd; do
             echo "== $t"
-            godot --headless --xr-mode off -s "$t"
+            timeout -k 5 120 godot --headless --xr-mode off --fixed-fps 72 -s "$t" || { echo "::error::$t failed or got stuck (exit $?)"; exit 1; }
           done
 
       - name: Get signing key
