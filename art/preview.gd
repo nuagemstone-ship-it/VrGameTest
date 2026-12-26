@@ -36,6 +36,9 @@ func _init() -> void:
 	var rows := ceili(names.size() / float(cols))
 	var sheet := Image.create(tile * angles.size() * cols, tile * rows, false, Image.FORMAT_RGB8)
 	for n in names.size():
+		if not ResourceLoader.exists("res://assets/models/%s.glb" % names[n]):
+			print("res:// no model ", names[n])
+			continue
 		var model := (load("res://assets/models/%s.glb" % names[n]) as PackedScene).instantiate() as Node3D
 		_view.add_child(model)
 		var box := _dress(model)

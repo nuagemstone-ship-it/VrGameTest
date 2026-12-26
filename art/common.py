@@ -183,7 +183,7 @@ def rock(P, c, r, seed=0, planes=14, edge=0.12, R=None, flat=None):
     m = q @ n.T - h
     top = m.max(1)
     d = top + edge * np.log(np.exp((m - top[:, None]) / edge).sum(1)) - edge * 0.5
-    return d * float(r.min())
+    return smax(d, length(q) - 1.15, 0.12) * float(r.min())
 
 
 def add_local(d, P, c, reach, part, k):
@@ -248,8 +248,8 @@ def _polygonize(f, lo, hi, step):
     flat[flat == 0] = 1e-7
     vol = flat.reshape(n)
     inside = vol < 0
-    assert not (inside[0].any() or inside[-1].any() or inside[:, 0].any() or inside[:, -1].any() or inside[:, :, 0].any()
-                or inside[:, :, -1].any()), "shape touches the edge of its box"
+    sides = {"-x": inside[0], "+x": inside[-1], "-y": inside[:, 0], "+y": inside[:, -1], "-z": inside[:, :, 0], "+z": inside[:, :, -1]}
+    assert not any(v.any() for v in sides.values()), f"shape touches its box at {[k for k, v in sides.items() if v.any()]}"
     c = inside[:-1, :-1, :-1].astype(int)
     c = sum(inside[dx:n[0] - 1 + dx, dy:n[1] - 1 + dy, dz:n[2] - 1 + dz].astype(np.int8) for dx in (0, 1) for dy in (0, 1) for dz in (0, 1))
     cells = np.stack(np.nonzero((c > 0) & (c < 8)), 1)
@@ -446,6 +446,54 @@ def crisp(V, F, field, locked=None, label=None):
 
 
 # ---------------------------------------------------------------- lathes, sweeps and parts
+def refine(V, F, fields, size, f=None):
+    """Smaller triangles (edges under size) only along the colour lines, so thin or curvy areas are drawn properly."""
+    for _ in range(6):
+        edges, inv = np.unique(np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), 1), axis=0, return_inverse=True)
+        inv = inv.ravel().reshape(3, -1).T  # edge ids of each face: 01, 12, 20
+        a, b = V[edges[:, 0]], V[edges[:, 1]]
+        ln = length(b - a)
+        mid = ((a + b) / 2).astype(F32)
+        close = np.zeros(len(edges), bool)
+        for g in fields:
+            close |= np.abs(g(mid)) < np.maximum(ln * 0.6, size * 0.5)
+        split = close & (ln > size)
+        # only a triangle's longest edge is cut first, which keeps shapes even
+        far = ln[inv].argmax(1)
+        long = np.zeros(len(edges), bool)
+        long[inv[np.arange(len(F)), far]] = True
+        want = split & long
+        if not want.any():
+            break
+        new = np.full(len(edges), -1)
+        new[want] = len(V) + np.arange(want.sum())
+        P = mid[want]
+        if f is not None:
+            for _ in range(2):
+                g = gradient(f, P, size * 0.1)
+                step = -(f(P) / np.maximum((g * g).sum(1), 0.25))[:, None] * g
+                P = P + step * np.minimum(1, size * 0.15 / np.maximum(length(step), 1e-9))[:, None]
+        V = np.vstack([V, P]).astype(F32)
+        out = []
+        for t, e in zip(F, new[inv]):
+            t, e = [int(x) for x in t], [int(x) for x in e]
+            n = sum(x >= 0 for x in e)
+            if n == 0:
+                out.append(t)
+            elif n == 3:
+                out += [(t[0], e[0], e[2]), (e[0], t[1], e[1]), (e[2], e[1], t[2]), (e[0], e[1], e[2])]
+            else:
+                i = next(i for i in range(3) if e[i] >= 0 and (n == 1 or e[(i + 1) % 3] >= 0))
+                p, q, r = t[i], t[(i + 1) % 3], t[(i + 2) % 3]
+                if n == 1:
+                    out += [(p, e[i], r), (e[i], q, r)]
+                else:
+                    m, k = e[i], e[(i + 1) % 3]
+                    out += [(m, q, k), (p, m, k), (p, k, r)]
+        F = np.array(out)
+    return V, F
+
+
 def grid_faces(rows, cols, wrap=True, caps=True, flip=False):
     """Quads as triangles for a rows x cols grid, with fan caps on two extra points (first end, last end)."""
     F = []
@@ -540,11 +588,14 @@ class Model:
             self.solid_parts.append(decimate(V, F, collide))
         return self
 
-    def add_solid(self, f, lo, hi, step, tris, base, areas=(), eps=None, collide=None, whole=True, base_glow=0.0):
+    def add_solid(self, f, lo, hi, step, tris, base, areas=(), eps=None, collide=None, whole=True, base_glow=0.0, fine=None):
         """Mesh a distance function and paint it with flat colour areas that end on mesh edges.
-        areas: (field, '#colour' or sRGB) or (field, colour, glow). The area is where field(P) > 0. Later ones lie on top."""
+        areas: (field, '#colour' or sRGB) or (field, colour, glow). The area is where field(P) > 0. Later ones lie on top.
+        fine: (longest edge, fields) splits triangles along those lines, for thin or curvy areas on big flat surfaces."""
         V, F = solid(f, lo, hi, step, tris, whole)
         plain = (V, F)
+        if fine:
+            V, F = refine(V, F, fine[1], fine[0], f)
         locked, label = None, None
         tones = [(base, base_glow)] + [(a[1], a[2] if len(a) > 2 else 0.0) for a in areas]
         for i, area in enumerate(areas):
