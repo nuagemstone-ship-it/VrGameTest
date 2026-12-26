@@ -5,6 +5,8 @@ render_mode specular_disabled;
 
 uniform vec3 albedo : source_color = vec3(1.0);
 uniform float grid = 0.0;
+/// Colour this always has, even with no light on it. Keeps the hands orange and blue in the dark.
+uniform vec3 fill : source_color = vec3(0.0);
 
 void fragment() {
 	vec3 c = albedo * COLOR.rgb;
@@ -20,7 +22,7 @@ void fragment() {
 		}
 		sleep(c, shine, world_pos);
 	}
-	EMISSION = shine;
+	EMISSION = shine + fill;
 	ALBEDO = c;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;

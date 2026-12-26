@@ -45,8 +45,12 @@ func _run() -> void:
 	_check("it stays in the hand", hand.held == knife and knife.global_position.distance_to(hand.global_position) < 0.05)
 	# The palm turns so the edge leads, then the hand crosses at about 3 m/s.
 	hand.controller.rotation = Vector3.ZERO
-	var edge := knife.global_basis * knife.edge_facing
-	hand.controller.global_basis = Basis(Quaternion(edge, Vector3.LEFT)) * hand.controller.global_basis
+	# The blade points ahead whatever the grip angle is, so it always crosses the plant.
+	var edge := (knife.global_basis * knife.edge_facing).normalized()
+	var blade := (knife.global_basis * Vector3.FORWARD).normalized()
+	var now := Basis(edge, blade, edge.cross(blade))
+	var wanted := Basis(Vector3.LEFT, Vector3.FORWARD, Vector3.LEFT.cross(Vector3.FORWARD))
+	hand.controller.global_basis = wanted * now.inverse() * hand.controller.global_basis
 	await _ticks(rig, 10)
 	var cuts := [0]
 	knife.cut_made.connect(func(_width: float) -> void: cuts[0] += 1)

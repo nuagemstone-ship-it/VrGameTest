@@ -1,0 +1,20 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/world/world.tscn" id="world"]
+[ext_resource type="Script" path="res://scripts/world/farm_sky.gd" id="sky"]
+[ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="player"]
+[ext_resource type="PackedScene" path="res://scenes/gameplay/harvest.tscn" id="harvest"]
+[ext_resource type="PackedScene" path="res://scenes/gameplay/knife.tscn" id="knife"]
+
+[node name="Main" type="Node3D"]
+
+[node name="Player" parent="." instance=ExtResource("player")]
+
+[node name="Harvest" parent="Player" instance=ExtResource("harvest")]
+
+[node name="Sky" type="Node3D" parent="."]
+script = ExtResource("sky")
+
+[node name="Knife" parent="." instance=ExtResource("knife")]
+
+[node name="World" parent="." instance=ExtResource("world")]

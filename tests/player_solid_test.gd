@@ -197,7 +197,7 @@ func _look() -> void:
 		if _was.has(hand):
 			var before: Dictionary = _was[hand]
 			# A hand that came unstuck goes back along a swept path from the head, not in a straight line.
-			var came_free: bool = before.state != PlayerHand.FREE and hand.state == PlayerHand.FREE
+			var came_free: bool = hand.state == PlayerHand.FREE and (before.state != PlayerHand.FREE or before.count != hand.contacts)
 			if not came_free and before.turned == rig.player._rig.global_basis and rig.crosses(before.spot, hand.spot):
 				_hand_cross += 1
 			if before.surface == hand.surface.get_instance_id() and before.state != 0 and hand.state != 0 and before.count == hand.contacts:
