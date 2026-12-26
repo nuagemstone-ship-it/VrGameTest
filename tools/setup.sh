@@ -30,6 +30,12 @@ if [ "$(cat $MARK 2>/dev/null || true)" != "$VENDORS_VERSION" ]; then
   echo "$VENDORS_VERSION" > $MARK
 fi
 
+# List the plugin before Godot first starts. If Godot finds it during the first
+# import instead, Godot 4.8 crashes while closing.
+mkdir -p .godot
+[ -f .godot/extension_list.cfg ] || echo "res://addons/godotopenxrvendors/plugin.gdextension" > .godot/extension_list.cfg
+mkdir -p progress && touch progress/.gdignore
+
 for arg in "$@"; do case "$arg" in
   --blender)
     python3 -m pip install -q "bpy==$BPY_VERSION" ;;
