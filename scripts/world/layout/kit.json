@@ -1,0 +1,13 @@
+{
+	"about": "Which model file stands in for each name of the layout, per area. A name that is not listed uses the file of the same name. wide and tall: size of the file in metres, for the things the plan gives in metres. middle: height of the middle of a model that gets laid down.",
+	"files": {
+		"farm": {"cave_petal": "cave_petal_farm"},
+		"layer2": {"cave_crystal": "cave_crystal_teal", "cave_ledge_a": "cave_ledge_a_teal", "cave_ledge_b": "cave_ledge_b_teal", "cave_petal": "cave_petal_teal", "cave_root": "cave_root_teal", "cave_shaft": "cave_shaft_teal", "cave_sprouts": "cave_sprouts_teal", "cave_stalactite": "cave_stalactite_teal"},
+		"layer3": {"cave_collar": "cave_collar_night", "cave_crystal": "cave_crystal_night", "cave_ledge_a": "cave_ledge_a_night", "cave_ledge_b": "cave_ledge_b_night", "cave_petal": "cave_petal_night", "cave_root": "cave_root_night", "cave_shaft": "cave_shaft_night", "cave_sprouts": "cave_sprouts_night", "cave_stalactite": "cave_stalactite_night"},
+		"root": {"cave_collar": "cave_collar_root", "cave_crystal": "cave_crystal_root", "cave_petal": "cave_petal_root", "cave_pillar": "cave_pillar_root", "cave_shaft": "cave_shaft_root", "cave_sprouts": "cave_sprouts_root"}
+	},
+	"wide": {"cave_floor": 12.0},
+	"tall": {"cave_giant_root": 14.0},
+	"middle": {"cave_root": -1.9, "cave_crystal": 0.61},
+	"wood": ["farm_house", "farm_windmill", "farm_windmill_blades", "farm_tree", "farm_fence", "farm_bed", "cave_root", "cave_giant_root"]
+}

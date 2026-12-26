@@ -51,3 +51,16 @@ static func items(name: StringName) -> Array[Item]:
 
 static func vector(n: Array) -> Vector3:
 	return Vector3(n[0], n[1], n[2])
+
+
+## Small things without a solid shape: model and place. Laid out by hand by the artist.
+static func dressing(name: StringName) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if name == &"farm":
+		for row: Array in (load("res://scripts/world/layout/farm_dressing.json") as JSON).data:
+			out.append({"model": row[0], "place": _placed(Vector3(row[1], row[2], row[3]), row[4], row[5])})
+	return out
+
+
+static func _placed(at: Vector3, turn: float, scale: float) -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, deg_to_rad(turn)).scaled(Vector3.ONE * scale), at)
