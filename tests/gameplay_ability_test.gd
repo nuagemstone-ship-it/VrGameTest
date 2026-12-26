@@ -458,11 +458,12 @@ func _in_the_breath() -> void:
 	await _frames(120)
 	var drops: Array[float] = []
 	for x: float in [0.0, 8.0]:
-		# High up over the open hole would need the cave, so this looks just below the ground's own place.
 		var cap := _plant(&"mushroom_cap", Vector3(x, 0.9, 0), 1.0)
 		await _frames(2)
 		await _cut(cap, Vector3.UP, Vector3(x, 1.2, 0), Vector3(1.5, 0, 0))
 		var piece := PieceManager.of(root).pieces[-1]
+		# Or it would only come to lie on its stump.
+		cap.free()
 		var from := piece.global_position.y
 		await _frames(90)
 		drops.append(from - piece.global_position.y)
