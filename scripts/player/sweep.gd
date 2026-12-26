@@ -59,6 +59,13 @@ func _notification(what: int) -> void:
 
 ## Moves the shape from a point. Returns true if a surface stopped it.
 func cast(from: Vector3, motion: Vector3) -> bool:
+	var hit := _sweep(from, motion)
+	if hit and Surface.catch_up(collider, rid):
+		hit = _sweep(from, motion)
+	return hit
+
+
+func _sweep(from: Vector3, motion: Vector3) -> bool:
 	_params.from = Transform3D(Basis.IDENTITY, from)
 	_params.motion = motion
 	var hit := PhysicsServer3D.body_test_motion(_body, _params, _result)

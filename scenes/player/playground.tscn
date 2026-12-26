@@ -6,6 +6,7 @@
 [ext_resource type="Shader" path="res://shaders/toon.gdshader" id="toon"]
 [ext_resource type="Shader" path="res://shaders/outline.gdshader" id="outline"]
 [ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="player"]
+[ext_resource type="PackedScene" path="res://assets/models/knife.glb" id="knife"]
 
 [sub_resource type="ProceduralSkyMaterial" id="skymat"]
 sky_top_color = Color(0.25, 0.45, 0.95, 1)
@@ -26,16 +27,9 @@ ambient_light_energy = 0.45
 [sub_resource type="ShaderMaterial" id="line"]
 shader = ExtResource("outline")
 
-[sub_resource type="ShaderMaterial" id="stickpaint"]
+[sub_resource type="ShaderMaterial" id="knifepaint"]
 next_pass = SubResource("line")
 shader = ExtResource("toon")
-shader_parameter/albedo = Color(1, 0.8, 0.2, 1)
-
-[sub_resource type="CapsuleMesh" id="stick"]
-radius = 0.014
-height = 0.24
-radial_segments = 12
-rings = 4
 
 [node name="Playground" type="Node3D"]
 
@@ -284,40 +278,39 @@ script = ExtResource("block")
 size = Vector3(3, 0.3, 3.60555)
 color = Color(0.62, 0.66, 0.78, 1)
 
-[node name="Shuttle" type="AnimatableBody3D" parent="Course"]
+[node name="Shuttle" type="StaticBody3D" parent="Course"]
 transform = Transform3D(1, 0, 0, 0, 1, -0, 0, 0, 1, 4.6, 2.2, -14.2)
-sync_to_physics = false
 script = ExtResource("mover")
 travel = Vector3(0, 0, 9)
 seconds = 10.0
 size = Vector3(2, 0.25, 2)
 color = Color(0.15, 0.8, 0.78, 1)
 
-[node name="Lift" type="AnimatableBody3D" parent="Course"]
+[node name="Lift" type="StaticBody3D" parent="Course"]
 transform = Transform3D(1, 0, 0, 0, 1, -0, 0, 0, 1, -4.4, 0.6, -15.2)
-sync_to_physics = false
 script = ExtResource("mover")
 travel = Vector3(0, 3.4, 0)
 seconds = 9.0
 size = Vector3(1.8, 0.25, 1.8)
 color = Color(0.15, 0.8, 0.78, 1)
 
-[node name="Beam" type="AnimatableBody3D" parent="Course"]
+[node name="Beam" type="StaticBody3D" parent="Course"]
 transform = Transform3D(1, 0, 0, 0, 1, -0, 0, 0, 1, 6.5, 3.6, -20.5)
-sync_to_physics = false
 script = ExtResource("mover")
 spin = 24.0
 size = Vector3(6, 0.22, 0.3)
 color = Color(0.95, 0.3, 0.35, 1)
 
-[node name="Stick" type="Node3D" parent="."]
+[node name="Knife" type="Node3D" parent="."]
 script = ExtResource("item")
-grip_offset = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.03, -0.08)
+grip_offset = Transform3D(0, -0.52992, 0.84805, 1, -0, -0, 0, 0.84805, 0.52992, 0, -0.038, -0.016)
 
-[node name="Shape" type="MeshInstance3D" parent="Stick"]
-transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0, -0.06)
-material_override = SubResource("stickpaint")
-mesh = SubResource("stick")
+[node name="Model" parent="Knife" instance=ExtResource("knife")]
+
+[node name="Knife" parent="Knife/Model" index="0"]
+material_override = SubResource("knifepaint")
 
 [node name="Player" parent="." instance=ExtResource("player")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 5)
+
+[editable path="Knife/Model"]

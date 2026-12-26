@@ -14,6 +14,8 @@ signal ungripped
 
 enum { FREE, PLANTED, GRIPPING }
 
+## How far the fingers close round an item. More would push them through a thick handle.
+const HELD_CURL := 0.55
 const RADIUS := 0.05
 const SQUEEZE_ON := 0.5
 const SQUEEZE_OFF := 0.35
@@ -79,6 +81,7 @@ var _touch := Surface.new()
 var _laid := Basis.IDENTITY
 var _heading := 0.0
 var _flat := 0.0
+var _slope := 0.0
 var _hold := 0.0
 var _back := 0.0
 var _fingers := 0.0
@@ -235,6 +238,10 @@ func try_grip() -> bool:
 	var body := instance_from_id(found.collider_id) as Node3D
 	if body == null:
 		return false
+	if Surface.catch_up(body, found.rid):
+		found = get_world_3d().direct_space_state.get_rest_info(_near)
+		if found.is_empty() or found.collider_id != body.get_instance_id():
+			return false
 	var was_planted := state == PLANTED
 	_squeeze_used = true
 	state = GRIPPING
@@ -363,7 +370,7 @@ func show_hand(rig: Transform3D, delta: float) -> void:
 	global_transform = target
 
 	var follow_speed := 1.0 - exp(-FOLLOW_SPEED * delta)
-	_fingers = lerpf(_fingers, 0.85 if held != null else grip, follow_speed)
+	_fingers = lerpf(_fingers, HELD_CURL if held != null else grip, follow_speed)
 	_thumb = lerpf(_thumb, 0.8 if held != null else trigger, follow_speed)
 	_flat = move_toward(_flat, 1.0 if laying else 0.0, delta / SETTLE)
 	_hold = move_toward(_hold, 1.0 if state == GRIPPING else 0.0, delta / SETTLE)
@@ -383,7 +390,7 @@ func _pose() -> void:
 	var flat_basis := Basis.IDENTITY
 	if _flat > 0.0:
 		flat_basis = (global_basis.inverse() * _laid).orthonormalized()
-	model.bend(_fingers, _thumb, _back * (1.0 - _fingers), _flat, flat_basis, _hold)
+	model.bend(_fingers, _thumb, _back * (1.0 - _fingers), _flat, flat_basis, _slope, _hold)
 
 
 ## The planted pose: fingers fixed to the surface, palm and forearm free to turn around the knuckles.
@@ -405,7 +412,8 @@ func _laid_place(raw: Basis) -> Transform3D:
 	var y := up * cos(steep) + flat_way * sin(steep)
 	var z := up * sin(steep) - flat_way * cos(steep)
 	var basis_now := Basis(y.cross(z), y, z)
-	var lift := HandModel.FINGER_DEPTH + _hold * model.finger_length * 0.15
+	_slope = maxf(steep + _hold * HandModel.CLAW_UP - HandModel.MOST_BACK, 0.0)
+	var lift := model.knuckle_height(_slope, _hold)
 	return Transform3D(basis_now, place.origin + up * lift - basis_now * model.knuckles)
 
 

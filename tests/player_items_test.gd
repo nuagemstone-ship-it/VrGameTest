@@ -67,7 +67,7 @@ func _holster() -> void:
 	rig.tick()
 	rig.check("squeezing at the chest takes it", player.right_hand.held == tool and tool.hand == player.right_hand and tool.log == ["ready", "taken"], str(tool.log))
 	rig.glide(0.2, rig.left, Vector3(0.3, -0.2, -0.5))
-	var want := player.right_hand.global_transform * tool.grip_offset
+	var want := player.right_hand.global_transform * tool.grip_in(player.right_hand)
 	rig.check("sits in the hand at grip_offset", tool.global_position.distance_to(want.origin) < 0.0001 and tool.held_steps > 15, "%d held steps" % tool.held_steps)
 
 	# The hand with the item pushes off things, but cannot grip them.

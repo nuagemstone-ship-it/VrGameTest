@@ -1,6 +1,7 @@
 @tool
 extends PlaygroundBlock
 ## A playground block that goes back and forth, turns, or both.
+## Use it on a StaticBody3D: an AnimatableBody3D reports its place one step late, so riders trail it a little.
 
 @export var travel := Vector3.ZERO
 ## Time to go there and back.

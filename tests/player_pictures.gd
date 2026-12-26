@@ -55,17 +55,25 @@ func _init() -> void:
 	await _shoot("hand-planted-wall-side")
 	rig.finish()
 
-	# Hanging from two holds.
-	rig.left = Vector3(-0.35, 0.3, -0.36)
-	rig.right = Vector3(0.45, 0.3, -0.36)
+	# Climbing: one hand over a hold, one on the bare wall.
+	rig.left = Vector3(-0.35, 0.5, -0.2)
+	rig.right = Vector3(0.35, 0.2, -0.2)
 	rig.start(Vector3(-1.65, 0.0, -16.2))
-	rig.player.teleport(Transform3D(Basis.IDENTITY, Vector3(-1.65, 1.0, -16.1)))
-	_squeeze(1.0)
+	rig.player.teleport(Transform3D(Basis.IDENTITY, Vector3(-1.65, 1.2, -16.2)))
+	for i in 12:
+		rig.left.z -= 0.025 if i < 9 else 0.0
+		rig.right.z -= 0.025
+		rig.left.y -= 0.0 if i < 9 else 0.02
+		rig.player.velocity = Vector3.ZERO
+		_squeeze(1.0 if i > 9 else 0.0)
+		rig.tick()
 	rig.run(0.4)
-	_eyes(18.0)
+	_eyes(10.0)
 	await _shoot("hands-gripping-wall")
-	_beside(rig.player.right_hand.spot, Vector3(0.3, 0.12, 0.3))
+	_beside(rig.player.right_hand.spot, Vector3(0.32, 0.12, 0.25))
 	await _shoot("hand-gripping-wall-side")
+	_beside(rig.player.left_hand.spot, Vector3(-0.3, 0.14, 0.2))
+	await _shoot("hand-gripping-hold-side")
 	_squeeze(0.0)
 	rig.finish()
 
@@ -83,20 +91,33 @@ func _init() -> void:
 	_squeeze(0.0)
 	rig.finish()
 
-	# Taking the stick from the chest.
-	rig.left = Vector3(-0.2, -0.25, -0.35)
-	rig.right = Vector3(0.05, -0.28, -0.15)
-	rig.start(Vector3(0, 0, 5))
-	rig.player.add_holdable(level.get_node("Stick"))
-	rig.run(0.3)
-	_eyes(-45.0)
-	await _shoot("stick-at-chest")
-	rig.player.right_hand.grip = 1.0
-	rig.run(0.05)
-	rig.glide(0.4, rig.left, Vector3(0.15, -0.15, -0.4))
-	_eyes(-15.0)
-	await _shoot("stick-in-hand")
-	_squeeze(0.0)
+	# Taking the knife from the chest, with either hand.
+	for hand_name: String in ["right", "left"]:
+		var way := 1.0 if hand_name == "right" else -1.0
+		var other := Vector3(-0.2 * way, -0.25, -0.35)
+		var near := Vector3(0.05 * way, -0.28, -0.15)
+		var out := Vector3(0.1 * way, -0.12, -0.36)
+		rig.left = other if way > 0.0 else near
+		rig.right = near if way > 0.0 else other
+		rig.start(Vector3(0, 0, 5))
+		rig.player.add_holdable(level.get_node("Knife"))
+		rig.run(0.3)
+		if way > 0.0:
+			_eyes(-45.0)
+			await _shoot("knife-at-chest")
+		var hand := rig.player.right_hand if way > 0.0 else rig.player.left_hand
+		hand.grip = 1.0
+		rig.run(0.05)
+		rig.glide(0.4, other if way > 0.0 else out, out if way > 0.0 else other)
+		_eyes(-10.0)
+		await _shoot("knife-in-%s-hand" % hand_name)
+		_beside(hand.spot, Vector3(-0.35 * way, 0.05, 0.02))
+		await _shoot("knife-in-%s-hand-side" % hand_name)
+		_beside(hand.spot, Vector3(0.1 * way, 0.12, -0.33))
+		await _shoot("knife-in-%s-hand-front" % hand_name)
+		_squeeze(0.0)
+		if way > 0.0:
+			rig.finish()
 
 	# The feel panel.
 	rig.run(0.3)
