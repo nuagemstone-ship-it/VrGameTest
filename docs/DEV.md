@@ -4,7 +4,7 @@
 All in `ci/versions.env`: Godot 4.8, OpenXR Vendors 5.2.1, Blender (`bpy`) 5.3.1. Godot 4.8's own Android build config names Vendors 5.2.1 as its match.
 
 ## Set up a new machine
-`tools/setup.sh --blender` installs Godot to `~/.local/bin`, the vendors plugin to `addons/` (git-ignored) and Blender's Python module. Then run `godot --headless --import`.
+`tools/setup.sh --blender --pictures` installs Godot to `~/.local/bin`, the vendors plugin to `addons/` (git-ignored), Blender's Python module, and a software Vulkan driver (without it pictures come out in the wrong colours). Then run `godot --headless --import`.
 
 The cloud machine cannot build APKs, because Google's Android downloads are blocked there. GitHub Actions builds them.
 

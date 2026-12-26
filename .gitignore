@@ -11,3 +11,4 @@ __pycache__/
 *.jks
 *.p12
 *.b64
+/.claude/worktrees/
