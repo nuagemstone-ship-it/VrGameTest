@@ -246,9 +246,11 @@ func _set_plant(plant: Plant, awake: bool) -> void:
 
 ## Roots of full beds, once physics knows where the gates hang.
 func _draw_lines_later() -> void:
+	# Beds that fill from now on send their own light.
+	var full := range(beds.size()).filter(func(i: int) -> bool: return beds[i].is_full())
 	await get_tree().physics_frame
 	await get_tree().physics_frame
-	for i in beds.size():
+	for i: int in full:
 		if beds[i].is_full() and not _lines.has(i):
 			_lay(i).show_lit()
 

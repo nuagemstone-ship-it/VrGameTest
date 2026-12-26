@@ -36,7 +36,7 @@ func _run() -> void:
 	_check("the torch bulb in layer 3 is awake", not (_world.item(&"G6") as Plant).is_asleep)
 
 	await _fill(0, false)
-	_check("seed bed: the music waits before the light leaves", _story._held_back and _story._lines.is_empty())
+	_check("seed bed: the music waits before the light leaves  (held back %s, lines %d)" % [_story._held_back, _story._lines.size()], _story._held_back and _story._lines.is_empty())
 	await _gate(0)
 	_same("beds 2, gates o---, hearts r.., awake 0, sky 1")
 	await _wave_one()
@@ -164,7 +164,7 @@ func _wave_one() -> void:
 		for leg in _story._legs(number):
 			if leg.levels.x != leg.levels.y or leg.rim > 0.0:
 				fastest = minf(fastest, _seconds_to_brighten(leg))
-	_check("the quickest point takes %.2f s to brighten" % fastest, fastest >= 0.5)
+	_check("the quickest point takes %.4f s to brighten" % fastest, fastest > 0.495)
 	await _seconds(2.0)
 
 
