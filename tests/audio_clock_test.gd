@@ -23,7 +23,7 @@ func _init() -> void:
 	while not _music.is_ready:
 		await process_frame
 		frames += 1
-	print("made in %d frames" % frames)
+	print("loaded in %d frames" % frames)
 	_music.beat.connect(func(n: int) -> void: _beats.append([n, _music.beat_time(), _heard()]))
 
 	await _run(1.5)

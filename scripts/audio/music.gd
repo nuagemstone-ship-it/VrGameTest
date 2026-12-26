@@ -14,7 +14,6 @@ enum { PLAYING, HELD, BUILDING }
 const BEAT := 0.6
 const LOOP := 9.6
 const FOLD := 4.8
-const CACHE := "user://music"
 const MUFFLED := 700.0
 const OPEN := 18000.0
 
@@ -86,9 +85,7 @@ var _stream := AudioStreamSynchronized.new()
 var _filter := AudioEffectLowPassFilter.new()
 var _cutoff := OPEN
 var _bus := 0
-var _task := -1
-var _leaving := false
-var _made: Array[AudioStreamWAV] = []
+var _files: AudioFiles
 
 
 func _ready() -> void:
@@ -111,15 +108,10 @@ func _ready() -> void:
 		_now[part] = 0.0
 		_speed[part] = 1.0
 	set_parts_for(0)
-	_made.resize(MusicParts.LOOPS.size() + 4)
-	_task = WorkerThreadPool.add_group_task(_make, _made.size(), 2, false, "music")
-
-
-func _exit_tree() -> void:
-	_leaving = true
-	if _task >= 0:
-		WorkerThreadPool.wait_for_group_task_completion(_task)
-		_task = -1
+	var names := MusicParts.LOOPS.duplicate()
+	for which in range(1, MusicParts.BUILD_UP.size()):
+		names.append(MusicParts.build_up_name(which))
+	_files = AudioFiles.new(names)
 
 
 # --- For the story ---
@@ -256,7 +248,7 @@ func _build_up() -> void:
 		var from := _place_now(_clock + MusicParts.BUILD_UP[_which])
 		if from + _block >= 0.0:
 			_building = true
-			_build.stream = _made[MusicParts.LOOPS.size() + _which - 1]
+			_build.stream = _files.sounds[MusicParts.build_up_name(_which)]
 			_build.play(maxf(from + MusicParts.BUILD_LEAD, 0.0))
 		return
 	if _groove.playing and _clock > -MusicParts.BUILD_UP[_which] + 0.4:
@@ -418,42 +410,14 @@ func _filter_to(value: float, is_log := false) -> void:
 	AudioServer.set_bus_effect_enabled(_bus, 0, hz < OPEN * 0.95)
 
 
-# --- Making the sounds ---
-
-## On worker threads. The result is kept on disk, so only the first start has to work it out.
-func _make(i: int) -> void:
-	if _leaving:
-		return
-	var loops := MusicParts.LOOPS.size()
-	var called := String(MusicParts.LOOPS[i]) if i < loops else "build_up_%d" % (i - loops + 1)
-	var path := "%s/%d_%s.pcm" % [CACHE, MusicParts.VERSION, called]
-	var size := MusicParts.LOOP * 2 if i < loops else int((MusicParts.BUILD_UP[i - loops + 1] + MusicParts.BUILD_LEAD) * Synth.RATE) * 2
-	var bytes := FileAccess.get_file_as_bytes(path) if FileAccess.file_exists(path) else PackedByteArray()
-	if bytes.size() == size:
-		_made[i] = Synth.wav(bytes, i < loops)
-		return
-	var sound := MusicParts.make(MusicParts.LOOPS[i]) if i < loops else MusicParts.make_build_up(i - loops + 1)
-	_made[i] = Synth.to_wav(sound, i < loops)
-	DirAccess.make_dir_recursive_absolute(CACHE)
-	# Written beside it first, so a half written file is never read.
-	var file := FileAccess.open(path + ".new", FileAccess.WRITE)
-	if file != null:
-		file.store_buffer(_made[i].data)
-		file.close()
-		DirAccess.rename_absolute(path + ".new", path)
-
+# --- Loading ---
 
 func _get_ready() -> void:
-	if not WorkerThreadPool.is_group_task_completed(_task):
+	if not _files.is_done():
 		return
-	WorkerThreadPool.wait_for_group_task_completion(_task)
-	_task = -1
-	for file in DirAccess.get_files_at(CACHE):
-		if not file.begins_with("%d_" % MusicParts.VERSION):
-			DirAccess.remove_absolute(CACHE + "/" + file)
 	_stream.stream_count = MusicParts.LOOPS.size()
 	for i in MusicParts.LOOPS.size():
-		_stream.set_sync_stream(i, _made[i])
+		_stream.set_sync_stream(i, _files.sounds[MusicParts.LOOPS[i]])
 		_set_volume(MusicParts.LOOPS[i])
 	_groove.stream = _stream
 	_groove.play()

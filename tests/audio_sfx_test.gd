@@ -10,10 +10,10 @@ var rig: Rig
 func _init() -> void:
 	rig = Rig.new()
 	root.add_child(rig)
-	for sound in Sfx.NAMES:
-		var made := Sfx.make(sound)
+	for sound in SfxParts.NAMES:
+		var made := SfxParts.make(sound)
 		rig.check("%s: starts and ends quietly" % sound, absf(made[0]) < 0.02 and absf(made[-1]) < 0.02)
-	var wind := Sfx.make_wind()
+	var wind := SfxParts.make_wind()
 	var step := 0.0
 	for i in range(1, wind.size()):
 		step = maxf(step, absf(wind[i] - wind[i - 1]))
@@ -22,7 +22,7 @@ func _init() -> void:
 	await process_frame
 	var sfx: Sfx = get_first_node_in_group(Sfx.GROUP)
 	rig.check("it is in the game", sfx != null)
-	while sfx._task >= 0:
+	while sfx._sounds.is_empty():
 		await process_frame
 
 	for sort: StringName in [&"stone", &"wood", &"plant"]:
@@ -47,7 +47,7 @@ func _init() -> void:
 		for i in 20:
 			rig.left.y -= 0.025
 			rig.tick()
-		rig.check("a hand on %s sounds like %s, once" % [sort, sort], sfx._next == (before + 1) % Sfx.VOICES and sfx._voices[before].stream == Sfx._made[sort])
+		rig.check("a hand on %s sounds like %s, once" % [sort, sort], sfx._next == (before + 1) % Sfx.VOICES and sfx._voices[before].stream == sfx._sounds[sort])
 		rig.finish()
 		floor_.free()
 

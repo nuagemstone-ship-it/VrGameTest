@@ -179,20 +179,13 @@ static func level(what: PackedFloat32Array, peak := 0.9) -> void:
 			what[i] *= by
 
 
-static func to_wav(what: PackedFloat32Array, is_loop := false) -> AudioStreamWAV:
+static func to_wav(what: PackedFloat32Array) -> AudioStreamWAV:
 	var bytes := PackedByteArray()
 	bytes.resize(what.size() * 2)
 	for i in what.size():
 		bytes.encode_s16(i * 2, roundi(clampf(what[i], -1.0, 1.0) * 32767.0))
-	return wav(bytes, is_loop)
-
-
-static func wav(bytes: PackedByteArray, is_loop := false) -> AudioStreamWAV:
 	var out := AudioStreamWAV.new()
 	out.format = AudioStreamWAV.FORMAT_16_BITS
 	out.mix_rate = RATE
 	out.data = bytes
-	if is_loop:
-		out.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		out.loop_end = bytes.size() / 2
 	return out

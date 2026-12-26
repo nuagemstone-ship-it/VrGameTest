@@ -6,7 +6,6 @@ extends Node
 
 const GROUP := &"sfx"
 const VOICES := 6
-const NAMES: Array[StringName] = [&"stone", &"wood", &"plant", &"string"]
 ## Metres per second at which the wind starts, and at which it is loudest.
 const CALM := 2.0
 const FAST := 12.0
@@ -14,21 +13,20 @@ const WIND_DB := -11.0
 ## A hand that lands slower than this makes no sound.
 const SOFTEST := 0.25
 
-static var _made: Dictionary[StringName, AudioStreamWAV] = {}
-
 var _voices: Array[AudioStreamPlayer3D] = []
 var _next := 0
 var _wind := AudioStreamPlayer.new()
 var _gust := 0.0
 var _player: Player
-var _task := -1
+## By name, once they are loaded. Until then nothing sounds.
+var _sounds: Dictionary[StringName, AudioStream] = {}
 
 
 ## `pitch_step` goes up the game's five-note scale.
 static func play(sound: StringName, at: Vector3, pitch_step := 0, volume_db := 0.0) -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var sfx := tree.get_first_node_in_group(GROUP) as Sfx
-	if sfx != null and sfx._task < 0:
+	if sfx != null:
 		sfx._sound(sound, at, Sounds.note(pitch_step), volume_db)
 
 
@@ -41,22 +39,22 @@ func _ready() -> void:
 		add_child(voice)
 		_voices.append(voice)
 	add_child(_wind)
-	_task = WorkerThreadPool.add_task(_make_all, false, "sfx")
+	_load()
 
 
-func _exit_tree() -> void:
-	if _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
-		_task = -1
+func _load() -> void:
+	var names := SfxParts.NAMES.duplicate()
+	names.append(&"wind")
+	var files := AudioFiles.new(names)
+	while not files.is_done():
+		await get_tree().process_frame
+	_sounds = files.sounds
+	_wind.stream = _sounds[&"wind"]
 
 
 func _process(delta: float) -> void:
-	if _task >= 0:
-		if not WorkerThreadPool.is_task_completed(_task):
-			return
-		WorkerThreadPool.wait_for_task_completion(_task)
-		_task = -1
-		_wind.stream = _made[&"wind"]
+	if _sounds.is_empty():
+		return
 	if not is_instance_valid(_player):
 		_player = get_tree().get_first_node_in_group(&"player") as Player
 		if _player != null:
@@ -90,63 +88,12 @@ func _on_planted(_point: Vector3, _normal: Vector3, speed: float, hand: PlayerHa
 
 
 func _sound(sound: StringName, at: Vector3, pitch: float, volume_db: float) -> void:
+	if _sounds.is_empty():
+		return
 	var voice := _voices[_next]
 	_next = (_next + 1) % VOICES
-	voice.stream = _made[sound]
+	voice.stream = _sounds[sound]
 	voice.pitch_scale = pitch
 	voice.volume_db = volume_db
 	voice.global_position = at
 	voice.play()
-
-
-# --- Making them ---
-
-static func _make_all() -> void:
-	if _made.has(&"wind"):
-		return
-	for sound in NAMES:
-		_made[sound] = Synth.to_wav(make(sound))
-	_made[&"wind"] = Synth.to_wav(make_wind(), true)
-
-
-static func make(sound: StringName) -> PackedFloat32Array:
-	var out: PackedFloat32Array
-	match sound:
-		&"stone":
-			# A dry pat: skin on rock.
-			out = Synth.noise(int(0.09 * Synth.RATE), 71)
-			out = Synth.band(out, 1150.0, 1.4)
-			_die_away(out, 0.012)
-			Synth.add(out, Synth.struck(55, [Vector3(1, 0.5, 0.02), Vector3(2.3, 0.25, 0.012)], 0.09), 0)
-		&"wood":
-			out = Synth.struck(62, [Vector3(1, 1.0, 0.035), Vector3(2.71, 0.5, 0.018), Vector3(5.1, 0.2, 0.008)], 0.16, 0.001)
-		&"plant":
-			out = Synth.noise(int(0.12 * Synth.RATE), 72)
-			Synth.low_pass(out, 700.0)
-			_die_away(out, 0.022)
-			Synth.add(out, Synth.struck(45, [Vector3(1, 0.4, 0.03)], 0.12, 0.004), 0)
-		&"string":
-			# Long and deep, with a soft start and tones that fade one after the other.
-			out = Synth.struck(50, [Vector3(1, 1.0, 0.7), Vector3(2.003, 0.55, 0.45), Vector3(3.01, 0.4, 0.28), Vector3(4.02, 0.22, 0.16), Vector3(6.05, 0.1, 0.07)], 2.2, 0.006)
-			Synth.room(out, 0.4, 0.8, false)
-	Synth.soften(out, 0.0005, 0.02)
-	Synth.level(out, 0.8)
-	return out
-
-
-static func _die_away(out: PackedFloat32Array, ring: float) -> void:
-	for i in out.size():
-		out[i] *= exp(-i / (ring * Synth.RATE))
-
-
-## Soft air with slow gusts, four seconds round.
-static func make_wind() -> PackedFloat32Array:
-	var size := 4 * Synth.RATE
-	var out := Synth.noise(size, 73)
-	Synth.low_pass(out, 650.0, true)
-	Synth.high_pass(out, 130.0)
-	for i in size:
-		var u := TAU * i / size
-		out[i] *= 0.75 + 0.18 * sin(u * 3.0) + 0.1 * sin(u * 7.0 + 1.0)
-	Synth.level(out, 0.8)
-	return out

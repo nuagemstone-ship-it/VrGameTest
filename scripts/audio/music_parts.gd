@@ -1,9 +1,8 @@
 class_name MusicParts
 ## Makes every part of the music (GAME_PLAN section 9): D major pentatonic, 100 beats a minute, 4 bars.
 ## All loops have the same length and start together, so any mix of them fits.
+## Only tools/render_audio.gd makes them; the game plays the finished files. Run it after every change here.
 
-## Raise this after every change here: finished sounds are kept on disk under this number.
-const VERSION := 4
 const BEAT := 13230
 const LOOP := BEAT * 16
 const ROOTS: Array[int] = [38, 31, 35, 33]
@@ -17,6 +16,10 @@ const BUILD_UP: Array[float] = [0.0, 4.8, 9.6, 6.0, 4.8]
 
 ## Silence before each build-up, so that it can be started a little early.
 const BUILD_LEAD := 0.1
+
+static func build_up_name(which: int) -> StringName:
+	return "build_up_%d" % which
+
 
 const PLUCK: Array[int] = [
 	62, 0, 69, 0, 71, 69, 0, 66,
