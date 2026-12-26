@@ -11,6 +11,7 @@ boot_splash/bg_color=Color(0.05, 0.05, 0.08, 1)
 
 [physics]
 
+3d/physics_engine="Jolt Physics"
 common/physics_ticks_per_second=72
 
 [rendering]
