@@ -1,7 +1,8 @@
 class_name Mover
-extends AnimatableBody3D
+extends StaticBody3D
 ## A solid thing that moves by itself. A hand holding it, or a body standing on it, goes along.
-## It moves in the physics step, so hands and thing never drift apart.
+## It is moved by code in the physics step, before the player's own step, so hands and thing never drift
+## apart. (An AnimatableBody3D reports its place late, and riders trail it by up to 2.5 cm.)
 
 signal arrived
 ## Sent whenever the place or the colour changed, for the MoverCrowd that draws it.
@@ -22,7 +23,7 @@ var _seconds := 0.0
 func _init() -> void:
 	collision_layer = 1
 	collision_mask = 0
-	sync_to_physics = false
+	process_physics_priority = -20
 
 
 func _ready() -> void:
