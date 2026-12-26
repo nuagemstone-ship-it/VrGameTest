@@ -36,6 +36,7 @@ When the owner corrects something, it goes in the log at the bottom and the rule
 ## Look
 - Vibrant and toony: cel shading with outlines. Outlines go on the models, not a full-screen effect.
 - Models are made in Blender.
+- The first cave look (walls of repeated oval boulders, the same tunnel recoloured per layer) is rejected. The owner picks the new look from pictures before it is built.
 
 ## Mood
 - Cozy, cool, chill. Never boring.
@@ -64,3 +65,4 @@ When the owner corrects something, it goes in the log at the bottom and the rule
 - 2026-12-26: hand shape should look like the Gilla screenshot (forearm, slim fingers, brown skin).
 - 2026-12-26: owner is away from home, so make the full game before asking for a headset test, and make no small releases.
 - 2026-12-26: brown hands were ugly; back to the original orange and blue, with smaller fingers.
+- 2026-12-26: the owner hates how the caves look ("ugly"). New cave look needed; the farm was not part of this.
