@@ -270,13 +270,14 @@ func state() -> Dictionary:
 	var seeds := []
 	for bed in beds:
 		seeds.append(bed.get_seeds())
-	return {"beds": seeds, "waves": waves_done, "knots": _finale.seeds(), "crown": _finale.crown.state >= Crown.State.RIDING,
+	return {"beds": seeds, "waves": waves_done, "knots": _finale.seeds(), "crown": waves_done >= 4 and _finale.crown.state >= Crown.State.RIDING,
 			"moths": _moths.state(), "night": _moths.is_night, "runs": _runs.state(), "hollows": _hollows.map(func(h: Hollow) -> Array: return h.state()),
 			"knife": _knife == null or not _knife.is_standing(), "carried": _harvest.counts if _harvest != null else {}}
 
 
 ## Puts everything where a save says, at once. An empty one starts a new game. A gate whose bed is full
-## stands open and its heart is ready, so no wave is ever lost.
+## stands open and its heart is ready, so no wave is ever lost. The crown only counts as up once wave 4 is
+## over: before that it has to be held again, and nobody could reach it up there.
 func restore(from: Dictionary) -> void:
 	waves_done = clampi(int(from.get("waves", 0)), 0, 4)
 	wave.set_awake(0)
@@ -306,7 +307,7 @@ func restore(from: Dictionary) -> void:
 				slider.slide_out(0.0)
 			else:
 				slider.slide_in(0.0)
-	_finale.restore(from.get("knots", []), _world.gates[3].is_open, waves_done >= 4, bool(from.get("crown", false)))
+	_finale.restore(from.get("knots", []), _world.gates[3].is_open, waves_done >= 4, waves_done >= 4 and bool(from.get("crown", false)))
 	var awake := 0
 	for i in range(1, LAYERS.size()):
 		# With all knots full the cave has breathed in and waits in the dark.
