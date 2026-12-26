@@ -7,6 +7,7 @@ When the owner corrects something, it goes in the log at the bottom and the rule
 - Solo VR game for Meta Quest 3, made in Godot. A personal project.
 - A small farm sits on top of a huge cave. You climb down, harvest strange plants, haul them up and grow them. What you grow takes you deeper.
 - **Pull deeper:** the cave is asleep. Plants from each layer, grown on the farm, wake the next one with light, colour, music and new routes. At the bottom is the giant root that feeds everything. The farm changes as the cave wakes. It is told without words.
+- **The wake moment is the big payoff:** the whole cave lights up in a wave spreading from where you woke it, and the music drops as it goes.
 
 ## Movement (matters most)
 - Gilla-style arm movement: hands plant on surfaces and push the body, and swing speed becomes the jump. It should end up better than Gorilla Tag's.
