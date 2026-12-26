@@ -53,7 +53,7 @@ Why trips never repeat: the first trip to a layer uses plants that woke with the
 - Whole plant on layers 1 and 5. A cut leaves the stump. Pieces go to layer 2. Regrow = the plant swells back from the stump, first 80% of the time hardly visible, last 20% a quick springy pop with a soft note.
 - **Asleep:** 35% size, grey, does nothing, cannot be harvested (a cut gives a dull knock). Two things always work: the bulb G6 in layer 3 and the light steps.
 - **Knife:** the blade is 0.22 m but counts as 0.45 m long **(g)**, shown by a thin light trail. A stroke cuts the whole part along its plane.
-- **Big pieces stay.** A piece with a longest side over 1.2 m does not fly to you. It lands and is solid ground (layer 1) until it is cut smaller.
+- **Big pieces stay.** A piece with a longest side over 1.2 m does not fly to you. It lands and is solid ground (layer 1) until it is cut smaller. Exception: vine always flies, whatever its length.
 - **Hang time.** For the first second after a cut, pieces fall at 35% gravity **(g)**. Cut them again in the air and the second starts over. Inside the breath they do not fall at all.
 - **Cut chain:** a clean cut within 1.2 s of the last one raises the cut note one step (scale in section 9). A pause resets it. No score.
 
@@ -75,7 +75,7 @@ Sizes come from the finished models times the scale in the tables. "Hands" is wh
 
 **Spiral, exact.** The anchor is the point in the table. The coil hangs 5.4 m under it on a stretchy stem: an engine-made tube, 0.08 m thick, solid (layer 1), same colour. The coil's weight holds the stem down. Cut the coil and the stem snaps up 4.6 m in 0.8 s: speeding up for 70%, slowing for 30%. Hold the stem with one hand, cut below it with the other, and you ride. Let go in the middle and you are thrown on upwards. The coil falls as harvest either way, and its pieces find you wherever you fly.
 
-**Melon, exact.** Cut through the body: normal pieces. Cut the stem (less than 15% of the volume stays rooted): the whole melon floats off at 2.2 m/s, drifting in to radius 3 m over the first 3 m, up to 12 m higher. It hovers, bobbing, until you let go, then rises 3 m more and pops softly. It is solid (layer 1), so grip it before cutting. Slice pieces off the bottom while riding if you like: at half volume it only hovers, below that it sinks at 1 m/s.
+**Melon, exact.** Cut through the body: normal pieces. Cut the stem (less than 15% of the volume stays rooted): the whole melon floats off at 2.2 m/s, drifting in to radius 3 m over the first 3 m, up to 12 m higher (on the farm: straight up). It hovers, bobbing, until you let go, then rises 3 m more and pops softly. It is solid (layer 1), so grip it before cutting. Slice pieces off the bottom while riding if you like: at half volume it only hovers, below that it sinks at 1 m/s.
 
 **In a farm bed** (scale 1.5) every plant stands upright at file size, tower 1.6, melon and puff 1.3. Caps, puffs, towers, bulbs, crystalroots and melons work as above. Vine: three segments up a 3 m swaying pole you can climb. Spiral: a slap on top bounces you like a cap.
 
@@ -112,7 +112,7 @@ Nothing can trap you: every surface can be gripped and there is no stamina.
 Collecting is automatic (`Harvest` in the blueprint). So the fun is in the cut and in getting there.
 
 - **One piece = one seed**, up to the limit in 2.2 (6, or 12 for tower and melon). A plant is a small challenge: how many clean cuts before the pieces fly off? More pieces still fly in, they just carry nothing. Pieces under 0.12 m cannot be cut again.
-- **Catch:** 1.0 s after its last cut a piece flies to the nearest hand without the knife, even if that hand is gripping. Flight 0.35 s along a curve, then the next piece 0.06 s later. **Every piece you cut comes, however far it fell** (the blueprint says within about 3 m: on a ledge, pieces fall 1.7 m in the hang second and more after, so please drop that limit or make it 20 m).
+- **Catch:** 1.0 s after its last cut a piece flies to the nearest hand without the knife, even if that hand is gripping. Flight 0.35 s along a curve, then the next piece 0.06 s later. **Every piece you cut comes, however far it fell** (the blueprint says within about 3 m: on a ledge, pieces fall 1.7 m in the hang second and more after, so use the area as the limit instead).
 - **On the wrist:** seeds circle in the plant's colour. Show at most 12 per kind and 36 in all; past that they glow brighter.
 - **No carry limit.** Nothing is ever refused, nothing nags. Extra seeds are never wasted: they fill later beds and the root's knots.
 - **What ends a trip:** knowing you have enough. When you hold enough of a kind for every open spot, those seeds snap from a loose swirl into one tight, even ring, with a two-note chord and a tick. When all kinds of the open bed are ringed, the rings hum together and the specks of the breath brighten: home is up. You may stay as long as you like. The real pull home is that the next new plant, or the next gate, only comes from planting.
@@ -562,7 +562,7 @@ If a player does nothing for 60 s **(g)**, the thing to do next pulses once, sof
 | Layer 3, crystal climb | (-2.7, -57.9, 4.1) (-4.5, -56.1, 1.8) (-4.8, -54.4, -1) (-3.4, -52.7, -3.5) (-0.9, -50.9, -4.8) (2, -49, -4.4) (4.1, -47.4, -2.5) (4.8, -45.7, 0.2) |
 | Farm, over the roofs | (0, 1.4, 10) (-1.9, 2.8, 9.8) (-5.8, 3.4, 9.3) (-10.5, 6.3, 8) (-13, 3, 0.5) (-13.6, 6.6, -5) (-10.4, 5, -8.7) (-7.5, 8.9, -11) |
 
-**Skills with their own reward, no marker needed:** cut chains, slicing a piece in the air, mid-air scooping in the breath, floor to farm without the breath, felling T2 onto O6, a dive from the top that ends on the crown.
+**Skills with their own reward, no marker needed:** cut chains, six cuts on one cap before it lands, cutting plants in passing on a dive, floor to farm without the breath, felling T2 onto O6, a dive from the top that ends on the crown.
 
 ## 8. The finale
 
