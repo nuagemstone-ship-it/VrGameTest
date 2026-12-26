@@ -538,9 +538,12 @@ func _keep_place() -> void:
 	var turn := absf(angle_difference(_facing(_last_head.basis), _facing(now.basis)))
 	var asked := _recentring > 0.0
 	if move > (RECENTRE_MOVE if asked else JUMP_MOVE) or turn > (RECENTRE_TURN if asked else JUMP_TURN):
+		var before := _rig.global_transform
 		_rig.global_basis = _rig.global_basis * Basis(Vector3.UP, _facing(_last_head.basis) - _facing(now.basis))
 		_tall += now.origin.y - _last_head.origin.y
 		_place_rig()
+		for hand in hands:
+			hand.room_moved(_rig.global_transform.affine_inverse() * before)
 	_last_head = now
 
 

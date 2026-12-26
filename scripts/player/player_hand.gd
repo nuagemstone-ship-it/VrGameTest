@@ -69,6 +69,8 @@ var _seen_controller := false
 var _squeeze_age := 10.0
 var _squeeze_used := false
 var _no_touch := 0.0
+## How far a free hand is held back from the real one, by a wall it may not touch yet.
+var _behind := Vector3.ZERO
 var _step := 0.0
 var _impact := 0.0
 
@@ -145,6 +147,12 @@ func read(head: Vector3, delta: float) -> void:
 	slack = slack.move_toward(Vector3.ZERO, _step * 0.15)
 
 
+## The room's zero point moved. Keeps what was remembered about the real hand in the same world place.
+func room_moved(change: Transform3D) -> void:
+	local = change * local
+	_calm = change * _calm
+
+
 func _hand_place() -> Transform3D:
 	var roll := -ROLL if model.side < 0.0 else ROLL
 	var turn := Basis(Vector3.RIGHT, deg_to_rad(_feel.hand_tilt))
@@ -182,6 +190,7 @@ func follow(to: Vector3) -> bool:
 	if hit and (_no_touch > 0.0 or busy):
 		_ball.cast(spot, _ball.left_over.slide(_ball.normal))
 		spot = _ball.position
+		_behind = spot - to
 		return false
 	if not hit and _no_touch <= 0.0 and not busy and _ball.shoved.length() > 0.003:
 		# Something moved into the hand.
@@ -189,10 +198,13 @@ func follow(to: Vector3) -> bool:
 		hit = _ball.cast(spot, -push * 0.02)
 		spot = _ball.position
 	if not hit:
+		_behind = spot - to
 		return false
-	# Anything past what the hand moved this step did not come from a push.
+	# Only what is new this step pushes. A real hand that was already past the wall, after a turn or a
+	# teleport, does not throw the player.
 	var over := spot - to
-	slack = over - over.limit_length(_step + 0.02 + velocity.length() * 0.03)
+	var old := _behind.limit_length(over.length())
+	slack = over - (over - old).limit_length(_step + 0.02 + velocity.length() * 0.03)
 	_plant(_ball.normal, _ball.collider, _ball.rid, _ball.point)
 	return true
 
@@ -253,6 +265,7 @@ func come_off() -> void:
 	var was := state
 	state = FREE
 	pressing = false
+	_behind = slack
 	slack = Vector3.ZERO
 	strain = Vector3.ZERO
 	if was == GRIPPING:
