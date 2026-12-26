@@ -7,6 +7,7 @@ const SIZE := 512
 
 
 func _init() -> void:
+	await process_frame  # the skeleton only takes a pose once it is in the running tree
 	var view := SubViewport.new()
 	view.size = Vector2i(SIZE, SIZE) * 2
 	view.msaa_3d = Viewport.MSAA_4X
@@ -39,35 +40,30 @@ func _init() -> void:
 	_disc(view, 0.41, Color("ff4f9a"), -1.95, 24, 0.16)
 	_disc(view, 0.30, Color("ffd23f"), -1.9, 40, 0.0)
 
-	var cap := _model(view, "mushroom_cap", 0.0075)
-	cap.scale = Vector3.ONE * 1.12
-	cap.position = Vector3(0.02, -0.40, -0.9)
-	cap.rotation_degrees = Vector3(-14, 25, 4)
+	var cap := _model(view, "mushroom_cap", 0.0085)
+	cap.scale = Vector3.ONE * 1.06
+	cap.position = Vector3(-0.08, -0.38, -0.9)
+	cap.rotation_degrees = Vector3(-24, 25, 7)
 
 	# hand and knife share one holder, so the grip stays right when the pose is turned
 	var fist := Node3D.new()
 	view.add_child(fist)
-	var hand := _model(fist, "hand_right", 0.0028)
+	var hand := _model(fist, "hand_left", 0.0032)
 	for m: MeshInstance3D in hand.find_children("*", "MeshInstance3D", true, false):
-		(m.material_override as ShaderMaterial).set_shader_parameter("albedo", Color("ff8c33"))
+		(m.material_override as ShaderMaterial).set_shader_parameter("albedo", Color(1.0, 0.55, 0.2))
 	var bones: Skeleton3D = hand.find_children("*", "Skeleton3D", true, false)[0]
-	for b in bones.get_bone_count():
-		var n := bones.get_bone_name(b)
-		var bend := 0.0
-		if n.begins_with("Finger"):
-			bend = -72.0 if n.ends_with("1") else -88.0
-		if n.begins_with("Thumb"):
-			bend = -28.0
-		if bend != 0.0:
-			var rest := bones.get_bone_global_rest(b).basis
-			var axis := (rest.inverse() * Vector3.RIGHT).normalized()
-			bones.set_bone_pose_rotation(b, bones.get_bone_rest(b).basis.get_rotation_quaternion() * Quaternion(axis, deg_to_rad(bend)))
-	var knife := _model(fist, "knife", 0.0028)
-	knife.position = Vector3(0.0, -0.033, -0.035)
-	knife.rotation_degrees = Vector3(0, 90, 0)
+	for f in ["FingerA", "FingerB"]:
+		_bend(bones, f + "1", Vector3.RIGHT, -66.0)
+		_bend(bones, f + "2", Vector3.RIGHT, -84.0)
+	_bend(bones, "Thumb1", Vector3(-0.6, 1.0, 0.0).normalized(), 12.0)
+	_bend(bones, "Thumb2", Vector3(-0.6, 1.0, 0.0).normalized(), 40.0)
+	var knife := _model(fist, "knife", 0.0032)
+	# lying across the palm: tip towards the thumb, edge towards the knuckles
+	knife.transform = Transform3D(Basis(Vector3.DOWN, Vector3.BACK, Vector3.LEFT), Vector3(0.012, -0.034, -0.012))
+	var blade := Vector3(0.50, 0.866, 0.0)  # where the knife points in the picture
+	var reach := Vector3(-0.866, 0.50, 0.0)  # where the arm points
+	fist.transform = Transform3D(Basis(blade, Vector3.BACK, -reach).rotated(Vector3(0.35, 1.0, 0.0).normalized(), 0.42), Vector3(0.15, -0.22, 0.6))
 	fist.scale = Vector3.ONE * 2.6
-	fist.position = Vector3(0.05, -0.17, 0.6)
-	fist.rotation_degrees = Vector3(62, -8, 18)
 
 	for i in 4:
 		await process_frame
@@ -76,6 +72,13 @@ func _init() -> void:
 	img.resize(SIZE, SIZE, Image.INTERPOLATE_LANCZOS)
 	print("icon ", error_string(img.save_png("res://art/icon.png")))
 	quit()
+
+
+func _bend(bones: Skeleton3D, bone: String, axis: Vector3, degrees: float) -> void:
+	var i := bones.find_bone(bone)
+	var rest := bones.get_bone_global_rest(i).basis
+	var turn := rest.inverse() * Basis(axis, deg_to_rad(degrees)) * rest
+	bones.set_bone_pose_rotation(i, (bones.get_bone_rest(i).basis * turn).get_rotation_quaternion())
 
 
 func _model(parent: Node, file: String, line: float) -> Node3D:
