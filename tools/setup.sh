@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs the locked Godot editor and OpenXR Vendors plugin. Safe to run again.
-# Usage: tools/setup.sh [--blender] [--android-templates]
+# Usage: tools/setup.sh [--blender] [--pictures] [--android-templates]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source ci/versions.env
@@ -39,6 +39,9 @@ mkdir -p progress && touch progress/.gdignore
 for arg in "$@"; do case "$arg" in
   --blender)
     python3 -m pip install -q "bpy==$BPY_VERSION" ;;
+  --pictures)
+    # Software Vulkan. Without it Godot falls back to OpenGL and pictures get the wrong colours.
+    dpkg -s mesa-vulkan-drivers >/dev/null 2>&1 || { apt-get update -q && apt-get install -yq mesa-vulkan-drivers xvfb; } ;;
   --android-templates)
     T="$HOME/.local/share/godot/export_templates/$GODOT_TEMPLATE_DIR"
     if [ ! -f "$T/android_source.zip" ]; then
