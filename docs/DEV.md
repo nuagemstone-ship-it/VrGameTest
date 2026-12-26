@@ -13,6 +13,8 @@ The cloud machine cannot build APKs, because Google's Android downloads are bloc
 - `for t in tests/*_test.gd; do godot --headless --xr-mode off --fixed-fps 72 -s $t; done` all PASS
 - Pictures: `xvfb-run -a godot --xr-mode off -s tools/shot.gd -- res://scenes/test_room.tscn progress/name.png [camera x,y,z] [look at x,y,z]`
 - Models: `python3 art/<name>.py`, then import again
+- Sounds: after changing `music_parts.gd`, `sfx_parts.gd` or `synth.gd`, run `godot --headless --xr-mode off -s tools/render_audio.gd` and commit `assets/audio/`
+- Tests running side by side need their own empty `XDG_DATA_HOME`, because they share the save and settings files
 
 ## Builds
 `.github/workflows/build-apk.yml` runs on every push to main and from the "Run workflow" button.
