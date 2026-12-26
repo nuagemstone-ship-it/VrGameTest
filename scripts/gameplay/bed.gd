@@ -10,6 +10,8 @@ const MODEL := "res://assets/models/farm_bed.glb"
 const SEEDLING_SIZE := 0.12
 const GROW_SECONDS := 2.4
 const POUR_REACH := 0.6
+## Every bed on the farm but the first has this size.
+const FARM_SCALE := 1.5
 
 ## The plant each spot wants, by its name in PlantKinds.
 @export var wants: Array[StringName] = [&"mushroom_cap"]

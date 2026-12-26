@@ -16,6 +16,8 @@ const CHAIN_TIME := 1.2
 ## The most loose pieces at once. Over it, the oldest worthless crumbs out of view shrink away
 ## and the oldest pieces with a seed fly to the player.
 @export var max_pieces := 150
+## This many pieces of one material that draw themselves are joined into a PieceBatch.
+@export var batch_from := 8
 ## Time per frame for turning finished cuts into pieces. At least one always goes through.
 @export var budget_usec := 1000
 
@@ -29,6 +31,8 @@ var last_cost := 0
 var _spare: Array[LoosePiece] = []
 var _jobs: Array[Job] = []
 var _later: Array[Callable] = []
+var _batches: Array[PieceBatch] = []
+var _building: PieceBatch
 var _juice: Array[CPUParticles3D] = []
 var _next_juice := 0
 var _slashes: Array[MeshInstance3D] = []
@@ -98,6 +102,8 @@ static func of(node: Node) -> PieceManager:
 
 func _init() -> void:
 	add_to_group(GROUP)
+	# After Harvest has moved the pieces that fly.
+	process_priority = 10
 
 
 func _ready() -> void:
@@ -113,6 +119,12 @@ func _exit_tree() -> void:
 	for job in _jobs:
 		WorkerThreadPool.wait_for_task_completion(job.task)
 	_jobs.clear()
+	if _building != null:
+		_building.free_drawing()
+		_building = null
+	for batch in _batches:
+		batch.free_drawing()
+	_batches.clear()
 	for piece in _spare:
 		piece.free()
 	_spare.clear()
@@ -129,6 +141,11 @@ func do_later(work: Callable) -> void:
 
 
 func _process(_delta: float) -> void:
+	_finish_cuts()
+	_draw_together()
+
+
+func _finish_cuts() -> void:
 	var start := Time.get_ticks_usec()
 	if not _later.is_empty():
 		var work: Callable = _later.pop_front()
@@ -146,6 +163,36 @@ func _process(_delta: float) -> void:
 		last_cost = Time.get_ticks_usec() - start
 		if last_cost > budget_usec:
 			return
+
+
+## Joins piles of pieces into few draw calls, and moves the ones already joined.
+func _draw_together() -> void:
+	if _building != null:
+		if _building.is_built():
+			_building.show(get_world_3d())
+			_batches.append(_building)
+			_building = null
+	elif pieces.size() >= batch_from:
+		_start_batch()
+	for batch: PieceBatch in _batches.duplicate():
+		if batch.live == 0:
+			batch.free_drawing()
+			_batches.erase(batch)
+		else:
+			batch.follow()
+
+
+func _start_batch() -> void:
+	var alone: Dictionary[Material, int] = {}
+	for piece in pieces:
+		if piece.batch == null:
+			var paint := piece.kind.material
+			alone[paint] = alone.get(paint, 0) + 1
+			if alone[paint] == batch_from:
+				# Everything of this material goes into the new one, so there is never more than one for long.
+				var same := pieces.filter(func(p: LoosePiece) -> bool: return p.kind.material == paint)
+				_building = PieceBatch.new(same, paint)
+				return
 
 
 func _physics_process(delta: float) -> void:
@@ -190,6 +237,11 @@ func add_piece(part: Part, kind: PlantKind, at: Transform3D, velocity := Vector3
 
 func recycle(piece: LoosePiece) -> void:
 	pieces.erase(piece)
+	if _building != null:
+		_building.drop(piece)
+	if piece.batch != null:
+		piece.batch.drop(piece)
+		piece.batch = null
 	remove_child(piece)
 	piece.mesh = null
 	piece.data = null

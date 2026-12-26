@@ -30,6 +30,9 @@ func _init() -> void:
 	await _knife_rules()
 	await _never_misses()
 	await _cut_and_regrow()
+	await _all_regrow()
+	_fit_in_bed()
+	await _drawn_together()
 	await _seeds_per_plant()
 	await _collecting()
 	await _big_pieces()
@@ -366,6 +369,74 @@ func _saving() -> void:
 		for i in range(0, wav.data.size(), 2):
 			peak = maxi(peak, absi(wav.data.decode_s16(i)))
 		_check("sound %s: %.2f s, peak %.2f" % [sound, wav.get_length(), peak / 32767.0], peak > 6000 and peak < 32767)
+
+
+## All eight real plants, cut twice, end up whole again after their own time.
+func _all_regrow() -> void:
+	var plants: Array[Plant] = []
+	var longest := 0.0
+	for id: StringName in PlantKinds.TABLE:
+		var plant := Plant.new()
+		plant.kind = PlantKinds.named(id)
+		plant.position = Vector3(plants.size() * 2.0, 0, -20)
+		_world.add_child(plant)
+		plants.append(plant)
+		longest = maxf(longest, plant.kind.regrow_seconds)
+		for part: float in [0.6, 0.35]:
+			var y := lerpf(0.0, plant.kind.bounds.end.y if plant.kind.up > 0.0 else plant.kind.bounds.position.y, part)
+			plant.cut(Plane(Vector3(0.2, 1, 0).normalized(), plant.global_transform * Vector3(0, y, 0)), Vector3(4, 0, 0), 0)
+			await _wait(0.1)
+		_check("%s is cut" % id, plant.is_growing() and plant.stump.volume < plant.kind.data.volume * 0.95)
+	_clear()
+	var clock := 0.2
+	var grown: Dictionary[StringName, float] = {}
+	while clock < longest + 3.0:
+		await physics_frame
+		await process_frame
+		clock += TICK
+		for plant in plants:
+			if not plant.is_growing() and not grown.has(plant.kind.id):
+				grown[plant.kind.id] = clock
+	for plant in plants:
+		var id := plant.kind.id
+		_check("%s is whole again after %.0f s (its time is %.0f)" % [id, grown.get(id, -1.0), plant.kind.regrow_seconds],
+				grown.has(id) and absf(grown[id] - plant.kind.regrow_seconds) < 1.0
+				and plant._visual.mesh == plant.kind.mesh and plant._shoots.is_empty() and plant._collision.shape == plant.kind.shape)
+		plant.free()
+
+
+## Neighbours in the farm's beds do not run into each other.
+func _fit_in_bed() -> void:
+	var bed := Bed.new()
+	var mound := bed.spots[1].x - bed.spots[0].x
+	bed.free()
+	for id: StringName in PlantKinds.TABLE:
+		var kind := PlantKinds.named(id)
+		var wide := kind.bounds.size.x * kind.bed_scale
+		_check("%s is %.2f m wide in a bed, room for %.2f" % [id, wide, mound * Bed.FARM_SCALE], wide < mound * Bed.FARM_SCALE)
+
+
+## Many pieces are drawn as one, in the right place, and go when they are taken away.
+func _drawn_together() -> void:
+	var kind := PlantKinds.named(&"crop_melon")
+	for i in 40:
+		var part := PieceManager.Part.new()
+		PieceManager.make_loose(part, kind.data, 0.2)
+		part.mesh = part.data.to_mesh(kind.material)
+		_pieces.add_piece(part, kind, Transform3D(Basis.IDENTITY, Vector3(i % 8, 1.0, i / 8)))
+	var tries := 0
+	while _pieces.pieces.any(func(p: LoosePiece) -> bool: return p.batch == null) and tries < 500:
+		tries += 1
+		OS.delay_msec(1)
+		await process_frame
+	_check("40 pieces share one drawing", _pieces._batches.size() == 1 and _pieces._batches[0].live == 40)
+	_check("and no longer draw themselves", _pieces.pieces.all(func(p: LoosePiece) -> bool: return not p._visual.visible))
+	_pieces.recycle(_pieces.pieces[5])
+	_check("one leaves", _pieces._batches[0].live == 39)
+	_clear()
+	await process_frame
+	await process_frame
+	_check("the drawing goes with the last piece", _pieces._batches.is_empty())
 
 
 func _plant(at: Vector3, size := 1.0) -> Plant:
