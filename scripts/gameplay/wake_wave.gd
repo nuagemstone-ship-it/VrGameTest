@@ -63,7 +63,11 @@ class Leg:
 			UP: return from.y
 			DOWN: return -from.y
 			AROUND: return fposmod(rad_to_deg(atan2(from.z, from.x)) - origin.y, 360.0)
-			FLOOR: return Vector2(from.x, from.z).length() + from.y
+			FLOOR:
+				# Over the floor, up the wall and back in under the ceiling. The origin's x is how far the
+				# wall is from the middle, and its z how high the ceiling is.
+				var out := Vector2(at.x, at.z).length()
+				return lerpf(out + from.y, origin.x * 2.0 + origin.z - out, smoothstep(origin.z * 0.75, origin.z, from.y))
 		return from.length()
 
 	func color_at(t: float) -> Color:

@@ -15,6 +15,8 @@ const STEP := 0.5
 const TAP := 0.6
 ## Out from the wall, so the root lies on it.
 const LIFT := 0.04
+## Metres from the middle where it feels for the giant root.
+const CLIMB_FROM := 4.5
 
 var color := Color("#ffd98a")
 ## The light waits at the end until this is set.
@@ -27,6 +29,7 @@ var _along := PackedFloat32Array()
 var _rim := 0.0
 var _at := 0.0
 var _running := false
+var _even_speed := 0.0
 var _paint := ShaderMaterial.new()
 var _ball := MeshInstance3D.new()
 var _light := OmniLight3D.new()
@@ -84,6 +87,22 @@ func lay(from: Vector3, rim: float, bottom: float) -> void:
 		if hit != Vector3.INF:
 			_points.append(hit)
 		y -= STEP
+	_build()
+
+
+## Winds up the giant root from a knot to a height.
+func climb(from: Vector3, top: float) -> void:
+	_points = [from]
+	_rim = 0.0
+	var angle := atan2(from.z, from.x)
+	var y := from.y + STEP
+	while y < top:
+		angle += 0.14
+		var out := Vector3(cos(angle), 0.0, sin(angle)) * CLIMB_FROM
+		var hit := _feel(Vector3(out.x, y, out.z), Vector3(0, y, 0))
+		if hit != Vector3.INF:
+			_points.append(hit)
+		y += STEP
 	_build()
 
 
@@ -146,9 +165,12 @@ func head() -> Vector3:
 	return _point_at(_at)
 
 
-func run() -> void:
+## With a `speed` it goes at that all the way.
+func run(speed := 0.0) -> void:
+	_even_speed = speed
 	_at = 0.0
 	_running = true
+	_ball.scale = Vector3.ONE
 	_ball.visible = true
 	_next_tap = 0.0
 	set_process(true)
@@ -179,7 +201,7 @@ func beat() -> void:
 
 
 func _process(delta: float) -> void:
-	_at += delta * (GROUND_SPEED if _at < _rim else WALL_SPEED)
+	_at += delta * (_even_speed if _even_speed > 0.0 else GROUND_SPEED if _at < _rim else WALL_SPEED)
 	_paint.set_shader_parameter(&"reached", _at)
 	_ball.global_position = head()
 	_next_tap -= delta

@@ -14,7 +14,7 @@ uniform int sleeps : hint_range(-1, 30) = -1;
 global uniform vec3 wake_origin;
 global uniform float wake_radius;
 global uniform float wake_width;
-/// 0 height above the origin, 1 depth below it, 2 degrees around, 3 along the floor and up the walls, 4 a ball.
+/// 0 height above the origin, 1 depth below it, 2 degrees around, 3 along the floor, up the walls and in under the ceiling, 4 a ball.
 global uniform int wake_shape;
 global uniform vec4 wake_color : source_color;
 /// One bit for every area: already awake, changed by the front, and only crossed by its bright rim.
@@ -37,7 +37,12 @@ float wake_way(vec3 at) {
 		// The origin's y holds the angle it starts from.
 		return mod(degrees(atan(from.z, from.x)) - wake_origin.y, 360.0);
 	}
-	return wake_shape == 3 ? length(from.xz) + from.y : length(from);
+	if (wake_shape == 3) {
+		// The origin's x is how far the wall is from the middle, and its z how high the ceiling is.
+		float out_there = length(at.xz);
+		return mix(out_there + from.y, wake_origin.x * 2.0 + wake_origin.z - out_there, smoothstep(wake_origin.z * 0.75, wake_origin.z, from.y));
+	}
+	return length(from);
 }
 
 /// Gives a colour its sleeping look, and the bright rim where the front is.

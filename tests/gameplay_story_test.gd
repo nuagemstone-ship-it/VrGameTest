@@ -29,7 +29,7 @@ func _run() -> void:
 	while not _story.is_ready:
 		await process_frame
 
-	_check("a new game: one bed, all gates shut, all hearts dark  %s" % _shape(), _shape() == "beds 1, gates ----, hearts ..., awake 0, sky 0")
+	_check("a new game: one bed, all gates shut, all hearts dark  %s" % _shape(), _shape() == "beds 1, gates ----, hearts ...., awake 0, sky 0")
 	var cap := _world.item(&"C3") as Plant
 	_check("a sleeping plant is small", cap.is_asleep and absf(cap._visual.scale.x - 0.35) < 0.01)
 	_check("and a cut only knocks", not cap.cut(Plane(Vector3.UP, cap.global_position + Vector3.UP * 0.2), Vector3(4, 0, 0), 5) and cap.stump == cap.kind.data)
@@ -38,35 +38,103 @@ func _run() -> void:
 	await _fill(0, false)
 	_check("seed bed: the music waits before the light leaves  (held back %s, lines %d)" % [_story._held_back, _story._lines.size()], _story._held_back and _story._lines.is_empty())
 	await _gate(0)
-	_same("beds 2, gates o---, hearts r.., awake 0, sky 1")
+	_same("beds 2, gates o---, hearts r..., awake 0, sky 1")
 	await _wave_one()
-	_same("beds 2, gates o---, hearts a.., awake 10, sky 2")
+	_same("beds 2, gates o---, hearts a..., awake 10, sky 2")
 	await _fill(1)
 	await _seconds(12.0)
 	_check("bed 1 brings the towers out", not (_world.item(&"T1") as Plant).is_asleep and not (_world.item(&"T3") as Plant).is_asleep)
-	_same("beds 3, gates o---, hearts a.., awake 13, sky 3")
+	_same("beds 3, gates o---, hearts a..., awake 13, sky 3")
 	await _fill(2)
 	await _gate(1)
-	_same("beds 4, gates oo--, hearts ar., awake 13, sky 4")
+	_same("beds 4, gates oo--, hearts ar.., awake 13, sky 4")
 	var before := _awake()
 	await _wave_two()
 	_check("wave 2 wakes its plants", _awake() > before + 6)
-	_same("beds 4, gates oo--, hearts aa., awake %d, sky 5" % _awake())
+	_same("beds 4, gates oo--, hearts aa.., awake %d, sky 5" % _awake())
 	await _fill(3)
 	await _seconds(12.0)
 	_check("bed 3 brings the spirals out", not (_world.item(&"S1") as Plant).is_asleep)
 	await _fill(4)
 	await _gate(2)
-	_same("beds 6, gates ooo-, hearts aar, awake %d, sky 6" % _awake())
+	_same("beds 6, gates ooo-, hearts aar., awake %d, sky 6" % _awake())
 	await _wave_three()
 	await _fill(5)
 	await _seconds(15.0)
 	_check("bed 5 brings the melons out", not (_world.item(&"I1") as Plant).is_asleep)
 	await _fill(6)
 	await _gate(3)
-	_same("beds 7, gates oooo, hearts aaa, awake %d, sky 8" % _awake())
+	_same("beds 7, gates oooo, hearts aaa., awake %d, sky 8" % _awake())
+	await _finale()
 	DirAccess.remove_absolute(FILE)
 	quit(1 if _failed else 0)
+
+
+func _pour(knot: int, ids: Array) -> void:
+	var target := _story._finale.knots[knot]
+	for i in Knot.SEEDS:
+		var kind := PlantKinds.named(ids[i % ids.size()])
+		_check_quiet("knot %d wants %s" % [knot + 1, kind.id], target.accepts(kind) == Knot.SEEDS - i)
+		target.pour(kind)
+	_check("knot %d is full, of mixed plants of its layer" % (knot + 1), target.is_full() and target.accepts(PlantKinds.named(ids[0])) == 0)
+
+
+func _finale() -> void:
+	var finale := _story._finale
+	var crown := finale.crown
+	_check("a knot takes only plants of its own layer", finale.knots[0].accepts(PlantKinds.named(&"crop_vine")) == 0 and finale.knots[1].accepts(PlantKinds.named(&"crop_vine")) == 10)
+	_pour(0, [&"mushroom_cap", &"crop_glowbulb"])
+	await _seconds(4.0)
+	_check("four giant caps come up", ["C8", "C9", "C10", "C11"].all(func(id: String) -> bool: return not (_world.item(id) as Plant).is_asleep))
+	_check("the music waits and the crown is still shut", _story._held_back and crown.heart.state == Heart.State.DARK)
+	_same("beds 7, gates oooo, hearts aaa., awake %d, sky 8" % _awake())
+	_pour(1, [&"mushroom_puff", &"crop_spiral"])
+	await _seconds(4.0)
+	_check("four long vines and two puffs come up", ["V7", "V8", "V9", "V10", "U7", "U8"].all(func(id: String) -> bool: return not (_world.item(id) as Plant).is_asleep))
+	_pour(2, [&"crop_melon", &"crop_crystalroot"])
+	await _seconds(3.0)
+	_check("the light runs in", _story.wave.is_playing() and crown.heart.state == Heart.State.DARK)
+	await _seconds(9.0)
+	_check("the cave is dark and the crown can be held", crown.heart.state == Heart.State.READY
+			and range(5).map(_story.wave.is_awake) == [true, false, false, false, false] and _world.awake(&"layer1") == 0.0)
+	_same("beds 7, gates oooo, hearts aaar, awake %d, sky 8" % _awake())
+	_check("dark after loading too", not _story.wave.is_awake(1) and _world.awake(&"layer2") == 0.0)
+
+	_story.hearts[3].warmth = 0.99
+	_story.start_wave(4)
+	var bottom := crown.global_position.y
+	var near := INF
+	var far := -INF
+	var woke := {}
+	var opened := INF
+	var sky := INF
+	while _story.wave_now != 0:
+		await process_frame
+		var now := _story.beat_time()
+		if crown.state == Crown.State.OPEN:
+			opened = minf(opened, now)
+		if _sky.stage == FarmSky.FINALE:
+			sky = minf(sky, now)
+		for i in range(1, 5):
+			if _story.wave.is_awake(i) and not woke.has(i):
+				woke[i] = snappedf(now, 0.1)
+		if now > 6.0 and now < 19.0:
+			var behind := -63.0 + (now - 4.8) * 63.0 / 14.4 - crown.global_position.y
+			near = minf(near, behind)
+			far = maxf(far, behind)
+	_check("the crown opens %.2f s before the drop" % -opened, absf(opened + 1.2) < 0.1)
+	_check("the crown follows the ring %.1f to %.1f m behind" % [near, far], near > 6.0 and far < 8.0)
+	_check("the whole cave is awake: %s" % [woke], range(1, 5).all(_story.wave.is_awake))
+	_check("the sky follows at beat %.1f" % (sky / 0.6), absf(sky / 0.6 - 36.0) < 0.5)
+	await _seconds(5.0)
+	_check("the crown stays %.1f m up, from %.1f" % [crown.global_position.y, bottom], crown.state == Crown.State.UP and absf(crown.global_position.y - Crown.TOP) < 0.01)
+	_same("beds 7, gates oooo, hearts aaaa, awake %d, sky 9" % _awake())
+	_check("the crown is up there after loading", absf(crown.global_position.y - Crown.TOP) < 0.01)
+
+
+func _check_quiet(what: String, ok: bool) -> void:
+	if not ok:
+		_check(what, false)
 
 
 ## One letter for each gate and heart, and the numbers of beds that are out and cave plants awake.
@@ -160,7 +228,7 @@ func _wave_one() -> void:
 	_check("from the bottom up", range(4).all(func(i: int) -> bool: return heights[i] < heights[i + 1]))
 	_check("the front is where the clock says, within %.2f m" % worst, worst < 0.3)
 	var fastest := INF
-	for number in [1, 2, 3]:
+	for number in [1, 2, 3, 4]:
 		for leg in _story._legs(number):
 			if leg.levels.x != leg.levels.y or leg.rim > 0.0:
 				fastest = minf(fastest, _seconds_to_brighten(leg))

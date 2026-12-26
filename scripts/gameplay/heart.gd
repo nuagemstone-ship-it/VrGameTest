@@ -8,11 +8,12 @@ signal filled(hand: Node3D)
 
 enum State { DARK, READY, FULL, AWAKE }
 
-const RADIUS := 0.3
 ## A hand this close to the surface warms it.
 const NEAR := 0.35
 const HOLD_SECONDS := 1.2
 
+## Of the thing that is held.
+var radius := 0.3
 var state := State.DARK
 var color := Color.WHITE
 var warmth := 0.0
@@ -70,7 +71,7 @@ func _touching() -> Node3D:
 	var best: Node3D = null
 	for side: StringName in [&"left_hand", &"right_hand"]:
 		var hand := player.get(side) as Node3D
-		if hand != null and _away(hand) < RADIUS + NEAR and (best == null or _away(hand) < _away(best)):
+		if hand != null and _away(hand) < radius + NEAR and (best == null or _away(hand) < _away(best)):
 			best = hand
 	return best
 

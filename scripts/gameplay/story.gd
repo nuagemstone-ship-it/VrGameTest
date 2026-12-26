@@ -22,20 +22,34 @@ const BEDS: Array[Dictionary] = [
 const FIRST_SEEDS := 4
 const LAYERS: Array[StringName] = [&"farm", &"layer1", &"layer2", &"layer3", &"root"]
 ## The farm after each wave.
-const WAVE_SKY: Array[int] = [FarmSky.START, FarmSky.WAVE_1, FarmSky.WAVE_2_BED_3, FarmSky.WAVE_3_BED_5]
+const WAVE_SKY: Array[int] = [FarmSky.START, FarmSky.WAVE_1, FarmSky.WAVE_2_BED_3, FarmSky.WAVE_3_BED_5, FarmSky.FINALE]
+## When the sky follows a drop, and how long it takes.
+const SKY_AT: Array[float] = [0.0, 0.0, 0.0, 0.0, 21.6]
+const SKY_SECONDS: Array[float] = [0.0, 9.0, 9.0, 9.0, 4.8]
 ## Gathering before each drop, seconds. The music keeps the same times.
-const BUILD: Array[float] = [0.0, 4.8, 9.6, 6.0]
+const BUILD: Array[float] = [0.0, 4.8, 9.6, 6.0, 4.8]
 ## What both hands feel, for each wave: [seconds after the drop, strength, seconds].
-const HITS: Array[Array] = [[], [[0.0, 0.8, 0.12]], [[0.0, 1.0, 0.15], [9.6, 0.5, 0.6]], [[0.0, 1.0, 0.2], [1.2, 0.6, 0.4]]]
+const HITS: Array[Array] = [[], [[0.0, 0.8, 0.12]], [[0.0, 1.0, 0.15], [9.6, 0.5, 0.6]], [[0.0, 1.0, 0.2], [1.2, 0.6, 0.4]],
+	[[0.0, 1.0, 0.25], [9.8, 0.5, 0.6], [14.6, 0.5, 0.6], [19.2, 1.0, 0.3]]]
 ## Beds that add something to the music.
 const MUSIC_PARTS: Dictionary[int, StringName] = {1: &"echo", 3: &"hat"}
 const BEAT := 0.6
-## The bright edge of waves 2 and 3. Deeper than the lamps of the layers: pale light looks grey on dark stone.
+## The bright edge of waves 2 to 4. Deeper than the lamps of the layers: pale light looks grey on dark stone.
 const AROUND_COLORS: Array[Color] = [Color("#00f5cc"), Color("#5cff1f"), Color("#00f5cc")]
 const FALL_COLORS: Array[Color] = [Color("#8a3cff"), Color("#4f7dff")]
-const RISE_COLORS: Array[Color] = [Color("#a46bff"), Color("#7a2fff"), Color("#00f5cc"), Color("#ff9a1f")]
+const GOLD_COLORS: Array[Color] = [Color("#ffb52e"), Color("#ff7a2f"), Color("#ff3d8a")]
+const RISE_COLORS: Array[Color] = [Color("#a46bff"), Color("#7a2fff"), Color("#00b8ff"), Color("#00f5cc"), Color("#8dff3a"), Color("#ffc02e"), Color("#ff8a1f")]
 ## This one always glows: the torch in the dark.
 const NEVER_SLEEPS: Array[StringName] = [&"G6"]
+
+## The ring climbs from the ceiling of the root chamber to the grass, from beat 8 to beat 32 of wave 4.
+const RING_LEAVES := 4.8
+const RING_OUT := 19.2
+## The crown sets off a little early, so that it follows the ring by about 7 m once it is up to speed.
+const CROWN_LEAVES := 4.4
+const CROWN_OPENS := -1.2
+## The last breath in runs down the whole cave at this speed.
+const GATHER_SPEED := 9.6
 
 const GROW := 2.4
 const FOLD := 4.8
@@ -83,6 +97,9 @@ var _trembled := 0
 var _notes := 0
 var _specks: CPUParticles3D
 var _steps: LightSteps
+var _finale: Finale
+## What still happens in this wave: [seconds after the drop, Callable].
+var _events: Array[Array] = []
 
 
 func _ready() -> void:
@@ -107,6 +124,13 @@ func _find_world() -> void:
 	_sort_plants()
 	_steps = LightSteps.new(_world.light_steps)
 	add_child(_steps)
+	_finale = Finale.new(_world)
+	add_child(_finale)
+	_finale.knot_filled.connect(_on_knot_filled)
+	_finale.crown.arrived.connect(save)
+	hearts.append(_finale.crown.heart)
+	hearts[3].color = _colors(LAYERS[4])[0]
+	hearts[3].filled.connect(_on_heart_filled.bind(4))
 	_world.entered.connect(func(area: StringName) -> void:
 		if _music() != null:
 			_music().call(&"set_area", area))
@@ -193,15 +217,16 @@ func state() -> Dictionary:
 	var seeds := []
 	for bed in beds:
 		seeds.append(bed.get_seeds())
-	return {"beds": seeds, "waves": waves_done, "carried": _harvest.counts if _harvest != null else {}}
+	return {"beds": seeds, "waves": waves_done, "knots": _finale.seeds(), "crown": _finale.crown.state >= Crown.State.RIDING, "carried": _harvest.counts if _harvest != null else {}}
 
 
 ## Puts everything where a save says, at once. An empty one starts a new game. A gate whose bed is full
 ## stands open and its heart is ready, so no wave is ever lost.
 func restore(from: Dictionary) -> void:
-	waves_done = clampi(int(from.get("waves", 0)), 0, 3)
+	waves_done = clampi(int(from.get("waves", 0)), 0, 4)
 	wave.set_awake(0)
 	wave_now = 0
+	_events.clear()
 	_waiting_line = -1
 	for line: RootLine in _lines.values():
 		line.queue_free()
@@ -226,13 +251,16 @@ func restore(from: Dictionary) -> void:
 				slider.slide_out(0.0)
 			else:
 				slider.slide_in(0.0)
+	_finale.restore(from.get("knots", []), _world.gates[3].is_open, waves_done >= 4, bool(from.get("crown", false)))
 	var awake := 0
 	for i in range(1, LAYERS.size()):
-		var on := i <= waves_done
+		# With all knots full the cave has breathed in and waits in the dark.
+		var on := i <= waves_done and not _is_gathered()
 		_world.set_awake(LAYERS[i], 1.0 if on else 0.0)
 		awake |= int(on) << i
-		for plant: Plant in _plants[LAYERS[i]]:
-			_set_plant(plant, on)
+		if i < 4:
+			for plant: Plant in _plants[LAYERS[i]]:
+				_set_plant(plant, i <= waves_done)
 	wave.set_awake(awake)
 	for i in BEDS.size():
 		if BEDS[i].has("wakes"):
@@ -252,6 +280,7 @@ func restore(from: Dictionary) -> void:
 				music.call(&"set_part", MUSIC_PARTS[i], 1.0, 0.0)
 		if _held_back:
 			music.call(&"set_held_back")
+			music.call(&"set_knots", 0 if _is_gathered() else _finale.count())
 	_steps.stay = STEPS_STAY[1 if waves_done >= 3 else 0]
 	_steps.reset(beds[STEPS_BED].is_full())
 	_breathe(waves_done)
@@ -275,6 +304,7 @@ func _draw_lines_later() -> void:
 	for i: int in full:
 		if beds[i].is_full() and not _lines.has(i):
 			_lay(i).show_lit()
+	_finale.show_veins()
 
 
 func save() -> void:
@@ -304,13 +334,22 @@ func _bed_of_gate(gate: int) -> int:
 func _heart_state(layer: int) -> Heart.State:
 	if layer <= waves_done:
 		return Heart.State.AWAKE
+	if layer == 4:
+		return Heart.State.READY if _is_gathered() else Heart.State.DARK
 	var open := beds[_bed_of_gate(_gate_of_layer(layer))].is_full()
 	return Heart.State.READY if open and layer == waves_done + 1 else Heart.State.DARK
 
 
 ## The music waits from a full gate bed until the heart behind the gate is held.
 func _is_held_back() -> bool:
+	if waves_done == 3:
+		return _finale.count() > 0
 	return waves_done < 3 and beds[_bed_of_gate(waves_done)].is_full()
+
+
+## All light of the cave is in the crown.
+func _is_gathered() -> bool:
+	return waves_done == 3 and _finale.count() == _finale.knots.size()
 
 
 func _sky_stage() -> int:
@@ -414,6 +453,9 @@ func _open_gate(bed: int) -> void:
 		hearts[gate].set_state(_heart_state(gate + 1))
 	if gate == 3:
 		_breathe(waves_done)
+		_finale.open_knots()
+		if _harvest != null:
+			_harvest.check_rings()
 	gate_opened.emit(gate)
 	save()
 
@@ -424,8 +466,35 @@ func _breathe(layers: int) -> void:
 	if breath == null:
 		return
 	if layers > 0:
-		breath.call(&"set_reach", float(Layout.area(LAYERS[layers]).bottom) - (5.5 if _world.gates[3].is_open else 0.0))
+		breath.call(&"set_reach", float(Layout.area(LAYERS[layers]).bottom) - (5.5 if layers == 3 and _world.gates[3].is_open else 0.0))
+	if layers == 4:
+		breath.set(&"root_radius", 8.0)
+		breath.set(&"top", 11.0)
 	breath.call(&"set_awake", layers > 0)
+
+
+# --- The knots ---
+
+func _on_knot_filled(count: int) -> void:
+	save()
+	if not _held_back:
+		_hold_back()
+	if _music() != null:
+		_music().call(&"set_knots", count)
+	if _is_gathered():
+		_after(GROW, _gather)
+
+
+## The last breath in: all light runs down to the crown, and behind it the cave goes back to sleep.
+func _gather() -> void:
+	var depth := -_finale.crown.global_position.y
+	var leg := _leg(WakeWave.DOWN, Vector3.ZERO, 0.0, GATHER_SPEED, depth, WakeWave.bits([1, 2, 3]), 0, Vector2(WakeWave.AWAKE, WakeWave.ASLEEP), 1.0)
+	leg.colors = RISE_COLORS.duplicate()
+	leg.colors.reverse()
+	var start := _time
+	wave.play([leg], func() -> float: return _time - start)
+	if _music() != null:
+		_after(depth / GATHER_SPEED, func() -> void: _music().call(&"set_knots", 0))
 
 
 # --- Hearts and waves ---
@@ -455,6 +524,14 @@ func start_wave(number: int, hand: Node3D = null) -> void:
 	_drop_at = _time + fposmod(_next_beat - _time, HEARTBEAT) + BUILD[number]
 	if _music() != null:
 		_music().call(&"drop", number)
+	_events.clear()
+	if number == 4:
+		_finale.light_veins(BUILD[4] + CROWN_OPENS + maxf(-beat_time() - BUILD[4], 0.0))
+		_events.append([CROWN_OPENS, _finale.crown.open.bind(-CROWN_OPENS)])
+		_events.append([0.0, _finale.wake])
+		_events.append([CROWN_LEAVES, _finale.crown.leave])
+	if _sky != null:
+		_events.append([SKY_AT[number], func() -> void: _sky.set_stage(maxi(_sky_stage(), WAVE_SKY[number]), SKY_SECONDS[number])])
 	hearts[number - 1].set_state(Heart.State.FULL)
 	_gather_specks(hearts[number - 1])
 	_breathe(number)
@@ -462,7 +539,7 @@ func start_wave(number: int, hand: Node3D = null) -> void:
 	wave_started.emit(number)
 
 
-## The ways of the light, GAME_PLAN 3.5 to 3.7.
+## The ways of the light, GAME_PLAN 3.5 to 3.7 and 8.4.
 func _legs(number: int) -> Array[WakeWave.Leg]:
 	var area := Layout.area(LAYERS[number])
 	var top := float(area.top)
@@ -491,6 +568,17 @@ func _legs(number: int) -> Array[WakeWave.Leg]:
 			out.append(_leg(WakeWave.DOWN, Vector3(0, heart.y, 0), -3.6, 5.0, heart.y - bottom, mine, 0, Vector2(WakeWave.DIMMED + 0.6, WakeWave.ASLEEP + 0.4), 1.0, _stars()))
 			out.append(_leg(WakeWave.UP, Vector3(0, bottom, 0), 0.0, 10.0, -bottom, mine, 6, Vector2(WakeWave.ASLEEP + 0.4, WakeWave.AWAKE), 1.0, plants))
 			out.append(_leg(WakeWave.BALL, Vector3.ZERO, -bottom / 10.0 + 0.2, 10.0, 21.0, 0, 1, Vector2.ONE * 2.0, 0.7))
+		4:
+			var ceiling := top - bottom - 1.0
+			var wall := _chamber_radius()
+			var end := wall * 2.0 + ceiling - _world.gates[3].reach()
+			# Over early enough that the ring in the shaft takes over without a jump.
+			out.append(_leg(WakeWave.FLOOR, Vector3(wall, bottom, ceiling), 0.0, end / (RING_LEAVES - 0.7), end, mine, 0, Vector2(WakeWave.ASLEEP, WakeWave.AWAKE), 1.0, plants))
+			var above: Array[Node3D] = []
+			for i in range(1, 4):
+				above.append_array(_plants[LAYERS[i]])
+			out.append(_leg(WakeWave.UP, Vector3(0, top - 1.0, 0), RING_LEAVES, (1.0 - top) / (RING_OUT - RING_LEAVES), 1.0 - top, WakeWave.bits([1, 2, 3]), 0, Vector2(WakeWave.ASLEEP, WakeWave.AWAKE), 1.0, above))
+			out.append(_leg(WakeWave.BALL, Vector3.ZERO, RING_OUT, 7.5, 21.0, 0, 1, Vector2.ONE * 2.0, 1.0))
 	for leg in out:
 		leg.colors = _colors(LAYERS[number])
 	if number == 2:
@@ -499,7 +587,19 @@ func _legs(number: int) -> Array[WakeWave.Leg]:
 		out[0].colors = FALL_COLORS
 		# On its way up through everything it takes the colour of each layer.
 		out[1].colors = RISE_COLORS
+	elif number == 4:
+		out[0].colors = GOLD_COLORS
+		out[1].colors = RISE_COLORS
+		out[2].colors = GOLD_COLORS.slice(0, 2)
 	return out
+
+
+## From the middle to the wall of the root chamber: half the width of its floor.
+func _chamber_radius() -> float:
+	for row in Layout.items(LAYERS[4]):
+		if row.wide > 0.0:
+			return row.wide * 0.5
+	return 12.0
 
 
 func _caps(area: StringName) -> Array[Node3D]:
@@ -566,6 +666,10 @@ func _on_front_passed(node: Node3D, _leg_number: int) -> void:
 
 
 func _on_wave_finished() -> void:
+	if wave_now == 0:
+		# The cave has breathed in. Now the crown can be held.
+		hearts[3].set_state(_heart_state(4))
+		return
 	waves_done = wave_now
 	wave_now = 0
 	_held_back = false
@@ -615,6 +719,9 @@ func _process(delta: float) -> void:
 		_heartbeat()
 	if _waiting_line >= 0 and _is_near(_gate_middle(BEDS[_waiting_line].gate)):
 		_open_gate(_waiting_line)
+	if wave.is_playing():
+		for i in range(1, LAYERS.size()):
+			_world.set_awake(LAYERS[i], wave.brightness(1 << i))
 	if wave_now != 0:
 		_follow_wave(delta)
 	_save_in -= delta
@@ -627,6 +734,7 @@ func _heartbeat() -> void:
 		heart.beat()
 	for line: RootLine in _lines.values():
 		line.beat()
+	_finale.beat()
 
 
 ## Without a player everybody is near, so the game can run by itself.
@@ -638,7 +746,8 @@ func _is_near(point: Vector3) -> bool:
 
 func _follow_wave(delta: float) -> void:
 	var time := beat_time()
-	_world.set_awake(LAYERS[wave_now], wave.brightness(1 << wave_now))
+	while not _events.is_empty() and time >= _events[0][0]:
+		(_events.pop_front()[1] as Callable).call()
 	var heart := hearts[wave_now - 1]
 	if time < 0.0:
 		var gathered := clampf(1.0 + time / BUILD[wave_now], 0.0, 1.0)
@@ -655,8 +764,6 @@ func _follow_wave(delta: float) -> void:
 		_held_back = false
 		heart.strength = 1.0
 		heart.beat()
-		if _sky != null:
-			_sky.set_stage(maxi(_sky_stage(), WAVE_SKY[wave_now]), 9.0)
 	while not _hits.is_empty() and time >= _hits[0][0]:
 		var hit: Array = _hits.pop_front()
 		var player := get_tree().get_first_node_in_group(&"player")
