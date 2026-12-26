@@ -28,6 +28,7 @@ func _init() -> void:
 	_setup()
 	await physics_frame
 	await _knife_rules()
+	await _never_misses()
 	await _cut_and_regrow()
 	await _seeds_per_plant()
 	await _collecting()
@@ -98,6 +99,47 @@ func _knife_rules() -> void:
 	plant.free()
 	other.free()
 	_clear()
+
+
+## Every plant, twelve heights, two speeds: a swing that touches the skin must cut.
+func _never_misses() -> void:
+	for id: StringName in PlantKinds.TABLE:
+		var data := PlantKinds.named(id).data
+		var box := data.aabb()
+		var touched := 0
+		var missed := 0
+		for i in 12:
+			var y := box.position.y + box.size.y * (i + 0.5) / 12.0
+			var away := box.size.x * 0.5 + 0.3
+			# The reach of the edge across the plant, with the hand beside it.
+			var reach := Vector2(0.25 + _knife.edge_end.z, 0.25 + _knife.edge_start.z)
+			if not _touches(data, y, reach):
+				continue
+			touched += 1
+			var plant := Plant.new()
+			plant.kind = PlantKinds.named(id)
+			_world.add_child(plant)
+			await physics_frame
+			await _swing(Vector3(-away, y, 0.25), Vector3(away, y, 0.25), 3.0 if i % 2 == 0 else 7.0, false)
+			await _wait(0.05)
+			if plant.stump == data:
+				missed += 1
+			plant.free()
+			_clear()
+		_check("%s: %d swings through it, %d missed" % [id, touched, missed], touched > 3 and missed == 0)
+
+
+## Does the mesh cross this height within the reach of the edge?
+func _touches(data: SliceMesh, y: float, reach: Vector2) -> bool:
+	for t in range(0, data.triangles.size(), 3):
+		for k in 3:
+			var a := data.positions[data.triangles[t + k]]
+			var b := data.positions[data.triangles[t + (k + 1) % 3]]
+			if (a.y - y) * (b.y - y) < 0.0:
+				var z := lerpf(a.z, b.z, (y - a.y) / (b.y - a.y))
+				if z > reach.x + 0.01 and z < reach.y - 0.01:
+					return true
+	return false
 
 
 func _cut_and_regrow() -> void:

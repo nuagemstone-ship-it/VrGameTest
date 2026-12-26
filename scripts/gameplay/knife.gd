@@ -5,8 +5,11 @@ extends Holdable
 
 signal cut_made(width: float)
 
-## What the edge can cut: standing plants and loose pieces.
-const CUTS := 16 | 2
+## What the edge can cut.
+const PLANTS := 16
+const PIECES := 2
+## Rays along the path of the edge, spread from handle to tip.
+const PATH_RAYS := 6
 const PATH_STEPS := 3
 
 const MODEL := "res://assets/models/knife.glb"
@@ -31,6 +34,7 @@ var _path: Array[PackedVector3Array] = []
 var _hand: PlayerHand
 var _query := PhysicsShapeQueryParameters3D.new()
 var _box := BoxShape3D.new()
+var _ray := PhysicsRayQueryParameters3D.new()
 var _bounced := 0
 var _trail := MeshInstance3D.new()
 var _trail_paint := ShaderMaterial.new()
@@ -39,7 +43,8 @@ var _trail_edges: Array[PackedVector3Array] = []
 
 func _ready() -> void:
 	_query.shape = _box
-	_query.collision_mask = CUTS
+	_query.collision_mask = PIECES
+	_ray.collision_mask = PLANTS
 	var visual: Node3D
 	if model == null and ResourceLoader.exists(MODEL):
 		model = load(MODEL)
@@ -112,11 +117,37 @@ func _strike(plane: Plane, velocity: Vector3, along: Vector3, before: PackedVect
 	var travel := ((now[0] + now[1]) - (before[0] + before[1])).length() * 0.5
 	_box.size = Vector3(travel + 0.01, 0.008, now[0].distance_to(now[1]))
 	_query.transform = Transform3D(Basis(forward, along.cross(forward), along), (now[0] + now[1] + before[0] + before[1]) * 0.25)
+	var targets := _plants_on_path(before, now)
 	for hit in get_world_3d().direct_space_state.intersect_shape(_query, 16):
-		var target: Object = hit.collider
+		targets.append(hit.collider)
+	for target in targets:
 		if target.has_method(&"cut") and target.cut(plane, velocity, _swing, self):
 			# Felt the moment the edge touches, before the cut itself is worked out.
 			_pulse(0.55, 0.025)
+
+
+## Plant colliders are hollow skins, and a thin box can slip through a skin unseen.
+## Rays along the edge and along its path always meet the skin they cross.
+func _plants_on_path(before: PackedVector3Array, now: PackedVector3Array) -> Array[Object]:
+	var found: Array[Object] = []
+	var skip: Array[RID] = []
+	_cast(now[0], now[1], found, skip)
+	for i in PATH_RAYS:
+		var t := float(i) / (PATH_RAYS - 1)
+		_cast(before[0].lerp(before[1], t), now[0].lerp(now[1], t), found, skip)
+	return found
+
+
+func _cast(from: Vector3, to: Vector3, found: Array[Object], skip: Array[RID]) -> void:
+	_ray.from = from
+	_ray.to = to
+	while true:
+		_ray.exclude = skip
+		var hit := get_world_3d().direct_space_state.intersect_ray(_ray)
+		if hit.is_empty():
+			return
+		found.append(hit.collider)
+		skip.append(hit.rid)
 
 
 ## A stroke too slow for a hard plant.
