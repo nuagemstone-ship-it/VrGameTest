@@ -15,6 +15,9 @@ func _init() -> void:
 	}
 	for name: String in shapes:
 		_random_cuts(name, shapes[name], 60)
+	for id: StringName in PlantKinds.TABLE:
+		_random_cuts(id, PlantKinds.named(id).mesh, 30)
+		_check("%s is the artist's model, in one piece" % id, PlantKinds.named(id).model != null and PlantKinds.named(id).data.connected)
 	_exact_planes()
 	_separate_bits()
 	_hollow_faces()

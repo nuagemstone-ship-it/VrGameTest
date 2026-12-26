@@ -27,6 +27,7 @@ func _ready() -> void:
 	add_child(left_hand)
 	add_child(right_hand)
 	left_hand.position = Vector3(-0.35, 0.75, 1.0)
+	right_hand.position = Vector3(1.1, 0.9, 1.2)
 	right_hand.held = knife
 	for i in row.size():
 		var plant := Plant.new()
