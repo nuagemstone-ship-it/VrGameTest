@@ -18,6 +18,7 @@ func _init() -> void:
 	_code_moved_vine()
 	_turning_sail()
 	_first_touch()
+	_passed_on()
 	_vanishing()
 	await _shrinking()
 	await _growing()
@@ -119,6 +120,64 @@ func _first_touch() -> void:
 				rig.check("%s, moving %s m/s, %.0f Hz: never thrown faster than it moves" % [way, speed, rate], on > 5 and fastest < Vector2(speed.x, speed.z).length() + 0.05, "%.2f m/s" % fastest)
 				rig.finish()
 				lift.free()
+
+
+## A grip that goes over to another body, like from a plant to the part of it that floats off.
+func _passed_on() -> void:
+	print("- grip passed on to another body")
+	for way: String in ["gripping", "planted"]:
+		for kind: String in ["static", "rigid"]:
+			for rate: float in [72.0, 120.0]:
+				var speed := Vector3(1.5, 0.6 if way == "gripping" else 0.0, 0)
+				var old := rig.box(Vector3(3, 0.2, 3), Vector3(0, 2.3 if way == "gripping" else 0.9, 0))
+				rig.left = Vector3(-0.2, 0.3 if way == "gripping" else -0.3, -0.1)
+				rig.right = Vector3(0.25, -0.3, -0.3)
+				rig.start(Vector3(0, 1.19 if way == "gripping" else 1.0, 0), rate)
+				var player := rig.player
+				var hand := player.left_hand
+				if way == "gripping":
+					hand.grip = 1.0
+				else:
+					rig.glide(0.2, Vector3(-0.2, -0.61, -0.1), rig.right)
+				rig.run(0.1)
+				for i in roundi(rate * 0.5):
+					old.position += speed / rate
+					rig.tick()
+				# Halfway through a step: the old body has already moved, and the new one was only just made and put there.
+				var spot := hand.spot
+				var seen := hand.global_position
+				var pace := player.velocity
+				old.position += speed / rate
+				var body: PhysicsBody3D = RigidBody3D.new() if kind == "rigid" else StaticBody3D.new()
+				if kind == "rigid":
+					(body as RigidBody3D).freeze = true
+				var fresh := rig.box(Vector3(3, 0.2, 3), Vector3(0, 9, 0), Vector3.ZERO, body)
+				fresh.position = old.position
+				var state := hand.state
+				var count := hand.contacts
+				var passed := hand.pass_grip(fresh)
+				old.free()
+				var jump := 0.0
+				var seen_jump := 0.0
+				var slower := 0.0
+				for i in roundi(rate * 0.5):
+					rig.tick()
+					spot += speed / rate
+					seen += speed / rate
+					jump = maxf(jump, hand.spot.distance_to(spot))
+					seen_jump = maxf(seen_jump, hand.global_position.distance_to(seen))
+					slower = maxf(slower, player.velocity.distance_to(pace))
+					fresh.position += speed / rate
+				var name := "%s to %s, %.0f Hz: " % [way, kind, rate]
+				rig.check(name + "still held, by the new body", passed and hand.state == state and state != PlayerHand.FREE and hand.contacts == count and hand.surface.node == fresh)
+				rig.check(name + "no jump in place or speed", jump < 0.0001 and seen_jump < 0.0005 and slower < 0.01, "spot %.6f m, seen %.6f m, speed %.4f m/s" % [jump, seen_jump, slower])
+				if way == "gripping":
+					hand.grip = 0.0
+					rig.tick()
+					rig.check(name + "flings at the full speed", player.velocity.distance_to(speed) < 0.2, "%s" % player.velocity)
+				rig.check(name + "a free hand has nothing to pass on", not player.right_hand.pass_grip(fresh) and player.right_hand.state == PlayerHand.FREE)
+				rig.finish()
+				fresh.free()
 
 
 func _vanishing() -> void:
