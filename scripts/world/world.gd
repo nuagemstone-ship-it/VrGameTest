@@ -402,9 +402,11 @@ func _welcome(area: Area) -> void:
 		elif node.has_meta(&"tree"):
 			trees.append(node)
 	set_awake(area.name, 0.0)
+	if area.name == &"farm":
+		# Before the signal: FarmSky answers it by giving the trees their size.
+		_tree_faces = WorldModels.find("farm_tree", &"farm").faces
 	area_built.emit(area.name)
 	if area.name == &"farm":
-		_tree_faces = WorldModels.find("farm_tree", &"farm").faces
 		_free_player()
 
 

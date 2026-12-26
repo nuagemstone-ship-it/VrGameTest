@@ -118,6 +118,7 @@ func _go(seconds: float, closing: bool) -> void:
 	if seconds <= 0.0:
 		_look = _to
 		_show()
+		_grow_trees()
 
 
 static func _of_stage(number: int) -> Dictionary:
