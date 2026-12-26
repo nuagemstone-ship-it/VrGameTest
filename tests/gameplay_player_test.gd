@@ -3,6 +3,7 @@ extends SceneTree
 ## gets the seeds and lets the knife fly back. Hands are scripted, nothing else is.
 
 const RIG := preload("res://tests/player_rig.gd")
+const Cuts := preload("res://tests/gameplay_cuts.gd")
 
 var failed := false
 
@@ -57,6 +58,7 @@ func _run() -> void:
 	for i in 28:
 		rig.right.x -= 0.042
 		await _ticks(rig, 1)
+	await Cuts.finish(self)
 	await _ticks(rig, 30)
 	print("     cuts %d, plant growing back %s, edge faced %s" % [cuts[0], plant.is_growing(), knife.global_basis * knife.edge_facing])
 	_check("a swing through the plant cuts it", cuts[0] > 0 and plant.is_growing())

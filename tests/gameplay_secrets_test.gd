@@ -4,6 +4,7 @@ extends SceneTree
 ## godot --headless --xr-mode off --fixed-fps 72 -s tests/gameplay_secrets_test.gd
 
 const Rig := preload("res://tests/player_rig.gd")
+const Cuts := preload("res://tests/gameplay_cuts.gd")
 const FILE := "user://secrets_test.json"
 const AWAY := Vector3(12.0, 3.0, 5.0)
 
@@ -90,11 +91,7 @@ func _knife() -> void:
 	player.left_hand.grip = 1.0
 	await _frames(3)
 	rig.check("a hand pulls it out", not knife.is_standing() and knife.hand == player.left_hand)
-	var time := 0
-	while PieceManager.of(root).pieces.is_empty() and time < 60:
-		OS.delay_msec(2)
-		await _frames(1)
-		time += 1
+	await _wait_for_cut()
 	rig.check("and the front of the cap comes off", not PieceManager.of(root).pieces.is_empty() and cap.stump != cap.kind.data)
 	player.left_hand.grip = 0.0
 	await _frames(40)
@@ -228,7 +225,5 @@ func _hollows() -> void:
 
 
 func _wait_for_cut() -> void:
-	while not PieceManager.of(root)._jobs.is_empty():
-		OS.delay_msec(1)
-		await _frames(1)
+	await Cuts.finish(self)
 	await _frames(3)

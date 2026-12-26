@@ -2,6 +2,7 @@ extends SceneTree
 ## godot --headless --xr-mode off --fixed-fps 72 -s tests/gameplay_farm_test.gd
 ## Knife, plants, loose pieces, collecting, planting beds, the limit and the save file.
 
+const Cuts := preload("res://tests/gameplay_cuts.gd")
 const TICK := 1.0 / 72.0
 
 class StandInHand extends PlayerHand:
@@ -431,8 +432,9 @@ func _drawn_together() -> void:
 		PieceManager.make_loose(part, kind.data, 0.2)
 		part.mesh = part.data.to_mesh(kind.material)
 		_pieces.add_piece(part, kind, Transform3D(Basis.IDENTITY, Vector3(i % 8, 1.0, i / 8)))
+	# The mesh of the batch is made on a thread too.
 	var tries := 0
-	while _pieces.pieces.any(func(p: LoosePiece) -> bool: return p.batch == null) and tries < 500:
+	while _pieces.pieces.any(func(p: LoosePiece) -> bool: return p.batch == null) and tries < 5000:
 		tries += 1
 		OS.delay_msec(1)
 		await process_frame
@@ -474,13 +476,11 @@ func _swing(from: Vector3, to: Vector3, speed: float, flat: bool) -> void:
 		_knife.global_transform = Transform3D(Basis(y.cross(Vector3.BACK), y, Vector3.BACK), from.lerp(to, float(i) / steps))
 		await physics_frame
 		_knife._on_held(_player.right_hand, TICK)
+	await Cuts.finish(self)
 
 
-## The test runs faster than real time, but cutting on worker threads does not. So wait for that first.
 func _wait(seconds: float) -> void:
-	for job in _pieces._jobs:
-		while not WorkerThreadPool.is_task_completed(job.task):
-			OS.delay_msec(1)
+	await Cuts.finish(self)
 	for i in ceili(seconds / TICK):
 		await physics_frame
 		await process_frame

@@ -3,6 +3,7 @@ extends SceneTree
 ## godot --headless --xr-mode off --fixed-fps 72 -s tests/gameplay_ability_test.gd
 
 const Rig := preload("res://tests/player_rig.gd")
+const Cuts := preload("res://tests/gameplay_cuts.gd")
 const STEP := 1.0 / 72.0
 
 var rig: Rig
@@ -71,9 +72,8 @@ func _clear() -> void:
 
 func _cut(what: Node, normal: Vector3, at: Vector3, way := Vector3(3, 0, 0), with: Knife = null) -> void:
 	what.call(&"cut", Plane(normal.normalized(), at), way, 0, with)
-	# Frames go by faster here than the thread can cut.
 	while not PieceManager.of(root)._jobs.is_empty():
-		OS.delay_msec(1)
+		Cuts.wait_for_threads(self)
 		await _frames(1)
 	await _frames(2)
 
@@ -245,7 +245,7 @@ func _spiral() -> void:
 	var from := coil.global_position.y
 	var eyes := rig.eyes().y
 	coil.cut(Plane(Vector3.UP, coil.global_position + Vector3.DOWN * 0.4), Vector3(3, 0, 0), 0)
-	OS.delay_msec(60)
+	Cuts.wait_for_threads(self)
 	var time := 0.0
 	var fastest := 0.0
 	var rode := 0.0
