@@ -267,6 +267,18 @@ func release() -> void:
 		_player.hand_came_off(was_gripping)
 
 
+## Passes a hold on to another body, with the hand exactly where it is. Call it before the old body is freed.
+func pass_grip(to: PhysicsBody3D) -> bool:
+	if state == FREE or surface.is_gone():
+		return false
+	var at := surface.now()
+	var seen := _touch.shown()
+	Surface.catch_up(to, to.get_rid())
+	surface.hold(to, to.get_rid(), at)
+	_touch.hold(to, to.get_rid(), seen)
+	return true
+
+
 ## The player's own way of letting go.
 func come_off() -> void:
 	var was := state

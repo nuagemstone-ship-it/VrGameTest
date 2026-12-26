@@ -34,5 +34,4 @@ func _pass_hands(from: Node3D, to: LoosePiece) -> void:
 			near = minf(near, (to.global_transform * p).distance_to(hand.spot))
 		if near > 0.6:
 			continue
-		hand.surface.hold(to, to.get_rid(), hand.surface.now())
-		hand._touch.hold(to, to.get_rid(), hand._touch.shown())
+		hand.pass_grip(to)
