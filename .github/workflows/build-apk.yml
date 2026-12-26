@@ -1,0 +1,124 @@
+name: Build Quest APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      HAS_KEY: ${{ secrets.QUEST_KEYSTORE_BASE64 != '' && secrets.QUEST_KEYSTORE_PASSWORD != '' }}
+      VERSION_CODE: ${{ github.run_number }}
+      VERSION_NAME: 0.1.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Load locked versions
+        run: grep -v '^#' ci/versions.env >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/share/quest-tools
+            ~/.local/share/godot/export_templates
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: godot-${{ hashFiles('ci/versions.env') }}
+
+      - name: Install Godot, export templates and the Quest plugin
+        run: |
+          tools/setup.sh --android-templates
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install Android SDK packages
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$SDKM" --licenses > /dev/null
+          "$SDKM" --install "platform-tools" "platforms;$ANDROID_PLATFORM" "build-tools;$ANDROID_BUILD_TOOLS" "ndk;$ANDROID_NDK" "cmake;$ANDROID_CMAKE" > /dev/null
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-4.8.tres <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          EOF
+
+      - name: Set version
+        run: |
+          sed -i "s|^version/code=.*|version/code=$VERSION_CODE|; s|^version/name=.*|version/name=\"$VERSION_NAME\"|" export_presets.cfg
+          sed -i "s|^config/version=.*|config/version=\"$VERSION_NAME\"|" project.godot
+
+      - name: Import and test
+        run: |
+          godot --headless --import
+          for t in tests/*_test.gd; do
+            echo "== $t"
+            godot --headless --xr-mode off -s "$t"
+          done
+
+      - name: Get signing key
+        env:
+          KEY_B64: ${{ secrets.QUEST_KEYSTORE_BASE64 }}
+          KEY_PW: ${{ secrets.QUEST_KEYSTORE_PASSWORD }}
+        run: |
+          KS="$RUNNER_TEMP/quest.p12"
+          if [ "$HAS_KEY" = true ]; then
+            printf %s "$KEY_B64" | tr -d '[:space:]' | base64 -d > "$KS"
+            KEY_PW=$(printf %s "$KEY_PW" | tr -d '[:space:]')
+          else
+            echo "::warning::Signing secrets are not set. Building with a throwaway key as a check only. No release will be made."
+            KEY_PW=throwaway
+            keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias quest -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Check only" -storepass "$KEY_PW" -keypass "$KEY_PW"
+          fi
+          echo "::add-mask::$KEY_PW"
+          {
+            echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$KS"
+            echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=quest"
+            echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=$KEY_PW"
+          } >> "$GITHUB_ENV"
+
+      - name: Build APK
+        run: |
+          mkdir -p build
+          APK="build/vrgametest-$VERSION_NAME.apk"
+          godot --headless --install-android-build-template --export-release "Meta Quest" "$APK"
+          test -s "$APK"
+          echo "APK=$APK" >> "$GITHUB_ENV"
+
+      - name: Check APK
+        run: |
+          BT="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
+          "$BT/aapt2" dump badging "$APK" | grep -E '^package|SdkVersion|native-code'
+          "$BT/aapt2" dump badging "$APK" | grep -q "versionCode='$VERSION_CODE'"
+          "$BT/aapt2" dump xmltree --file AndroidManifest.xml "$APK" | grep -A3 -iE 'supportedDevices|headtracking|intent.category.VR' || true
+          unzip -l "$APK" | grep -E '\.so$'
+          SIGNER=$("$BT/apksigner" verify --print-certs "$APK" | grep -m1 -oE 'SHA-256 digest: [0-9a-f]{64}' | cut -d' ' -f3)
+          echo "Signed by $SIGNER"
+          if [ "$HAS_KEY" = true ] && [ "$SIGNER" != "$(cat ci/signing_cert_sha256.txt)" ]; then
+            echo "::error::This is not the usual signing key, so updates would not install. Check the two secrets."
+            exit 1
+          fi
+
+      - name: Publish release
+        if: env.HAS_KEY == 'true' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION_NAME" "$APK" --target "$GITHUB_SHA" --title "Build $VERSION_NAME" \
+            --notes "Quest 3 build from commit ${GITHUB_SHA::7}. Installs over older versions."

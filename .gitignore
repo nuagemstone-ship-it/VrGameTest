@@ -1,0 +1,13 @@
+.godot/
+/android/
+/addons/godotopenxrvendors/
+/build/
+/progress/
+__pycache__/
+*.apk
+*.idsig
+# signing keys must never be committed
+*.keystore
+*.jks
+*.p12
+*.b64
