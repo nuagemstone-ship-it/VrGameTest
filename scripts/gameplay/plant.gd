@@ -13,6 +13,9 @@ const CLEARANCE := 0.12
 
 @export var kind: PlantKind
 
+## Furled and small. It can not be harvested, a cut only knocks. Set by sleep() and wake().
+var is_asleep := false
+
 ## The rooted shape that stands now. Null while it grows from a seed.
 var stump: SliceMesh
 
@@ -30,6 +33,8 @@ var _grow_time := 0.0
 var _early_from := 0.0
 var _early := 0.15
 var _scale := 1.0
+## The note it opens with, or -1 for the plain sound of growing back.
+var _note := -1
 
 
 ## The missing part above one cut. It grows out of the middle of that cut.
@@ -90,9 +95,50 @@ func start_from_seed(seconds: float, size := 0.12) -> void:
 	_process(0.0)
 
 
+## Furls up at once.
+func sleep() -> void:
+	is_asleep = true
+	if is_inside_tree():
+		_show_whole()
+
+
+## Opens from its sleeping size in one quick push. Every step of `note` is one up the scale.
+func wake(note := 0) -> void:
+	if not is_asleep:
+		return
+	is_asleep = false
+	_note = note
+	var solid := _collision.shape
+	start_from_seed(BURST, kind.asleep_size)
+	# It stays solid at its old size until it is open, so nobody holding it drops.
+	_collision.shape = solid
+	_early = kind.asleep_size
+	_age = _grow_time - BURST - 0.001
+
+
+## Awake at once, for loading a save.
+func show_awake() -> void:
+	is_asleep = false
+	_show_whole()
+
+
+## A short shiver in its sleep.
+func twitch() -> void:
+	var tween := create_tween()
+	var size := _visual.scale
+	tween.tween_property(_visual, ^"scale", size * Vector3(0.85, 1.3, 0.85), 0.12).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tween.tween_property(_visual, ^"scale", size, 0.7).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_ELASTIC)
+
+
 ## Cuts along a plane in world space. False if it can not be cut right now.
 func cut(plane: Plane, velocity: Vector3, swing: int, knife: Knife = null) -> bool:
 	if _busy or stump == null or (swing != 0 and swing == _last_swing):
+		return false
+	if is_asleep:
+		_last_swing = swing
+		Sounds.play(self, &"knock", global_position)
+		if knife != null:
+			knife.knock()
 		return false
 	if kind.blunts(velocity, swing, knife):
 		return false
@@ -212,7 +258,11 @@ func _process(delta: float) -> void:
 			_age = maxf(was, wait) if was >= wait else wait
 			return
 		if was < wait:
-			Sounds.play(self, &"grow", global_position, clampf(1.2 / _scale, 0.7, 1.4))
+			if _note >= 0:
+				Sounds.play(self, &"pluck", global_transform * kind.bounds.get_center(), Sounds.note(_note), 0.0, false)
+			else:
+				Sounds.play(self, &"grow", global_position, clampf(1.2 / _scale, 0.7, 1.4))
+			_note = -1
 			PieceManager.of(self).push_out(global_transform, kind.bounds)
 	if _age >= _grow_time:
 		_finish_growing()
@@ -252,7 +302,9 @@ func _show_whole() -> void:
 	stump = kind.data
 	_visual.mesh = kind.mesh
 	_visual.material_override = kind.material
+	_visual.scale = Vector3.ONE * (kind.asleep_size if is_asleep else 1.0)
 	_collision.shape = kind.shape
+	_collision.scale = _visual.scale
 	_last_swing = 0
 	set_process(false)
 

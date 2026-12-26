@@ -1,0 +1,604 @@
+class_name Story
+extends Node3D
+## The course of the game. A full bed sends light down a root and opens the next gate, or wakes a new
+## plant. Behind each gate waits a heart, and a hand on it starts the wave that wakes its layer.
+## How far the game is follows from two things only: the seeds in the beds and the number of waves done.
+
+signal bed_filled(bed: int)
+signal gate_opened(gate: int)
+signal wave_started(wave: int)
+signal wave_done(wave: int)
+
+## In the order they are filled. `gate` opens when it is full, or `wakes` is the plant that comes up.
+const BEDS: Array[Dictionary] = [
+	{"wants": [&"mushroom_cap"], "gate": 0, "sky": FarmSky.SEED_BED},
+	{"wants": [&"mushroom_cap", &"mushroom_cap", &"crop_glowbulb"], "wakes": &"mushroom_tower", "sky": FarmSky.BED_1},
+	{"wants": [&"mushroom_tower", &"mushroom_tower", &"crop_glowbulb"], "gate": 1, "sky": FarmSky.BED_2},
+	{"wants": [&"crop_vine", &"crop_vine", &"mushroom_puff"], "wakes": &"crop_spiral", "sky": FarmSky.WAVE_2_BED_3},
+	{"wants": [&"crop_spiral", &"crop_spiral", &"mushroom_puff"], "gate": 2, "sky": FarmSky.BED_4},
+	{"wants": [&"crop_crystalroot", &"crop_crystalroot", &"crop_crystalroot"], "wakes": &"crop_melon", "sky": FarmSky.WAVE_3_BED_5},
+	{"wants": [&"crop_melon", &"crop_melon", &"crop_crystalroot"], "gate": 3, "sky": FarmSky.BED_6},
+]
+const FIRST_SEEDS := 4
+const LAYERS: Array[StringName] = [&"farm", &"layer1", &"layer2", &"layer3", &"root"]
+## The farm after each wave.
+const WAVE_SKY: Array[int] = [FarmSky.START, FarmSky.WAVE_1, FarmSky.WAVE_2_BED_3, FarmSky.WAVE_3_BED_5]
+## Gathering before each drop, seconds. The music keeps the same times.
+const BUILD: Array[float] = [0.0, 4.8, 9.6, 6.0]
+## This one always glows: the torch in the dark.
+const NEVER_SLEEPS: Array[StringName] = [&"G6"]
+
+const GROW := 2.4
+const FOLD := 4.8
+const HEARTBEAT := 1.2
+## The light waits this far above a gate, until the player is this near.
+const WAIT_ABOVE := 3.0
+const NEAR_GATE := 12.0
+const SAVE_EVERY := 20.0
+
+@export var save_path := Save.PATH
+## Off for tests and pictures that must not touch the player's save.
+@export var saves := true
+
+var beds: Array[Bed] = []
+var hearts: Array[Heart] = []
+var waves_done := 0
+var wave := WakeWave.new()
+## The wave that runs now, or 0.
+var wave_now := 0
+var is_ready := false
+
+var _world: World
+var _sky: FarmSky
+var _harvest: Harvest
+var _lines: Dictionary[int, RootLine] = {}
+## Waits at a gate for the player: the number of the bed that sent it.
+var _waiting_line := -1
+## Plants of each area that open with the wave, and those that wait for a bed.
+var _plants: Dictionary[StringName, Array] = {}
+var _late: Dictionary[StringName, Array] = {}
+var _time := 0.0
+var _drop_at := 0.0
+var _next_beat := 0.0
+var _held_back := false
+var _save_in := SAVE_EVERY
+var _saved := ""
+var _palm: Node3D
+var _next_rumble := 0.0
+var _thumped := true
+var _notes := 0
+var _specks: CPUParticles3D
+
+
+func _ready() -> void:
+	add_to_group(&"story")
+	add_child(wave)
+	wave.passed.connect(_on_front_passed)
+	wave.finished.connect(_on_wave_finished)
+	set_process(false)
+	_find_world.call_deferred()
+
+
+func _find_world() -> void:
+	_world = get_tree().get_first_node_in_group(&"world")
+	if _world == null:
+		return
+	if not _world.is_built:
+		await _world.built
+	_sky = _find(&"FarmSky") as FarmSky
+	_harvest = get_tree().get_first_node_in_group(Harvest.GROUP)
+	_make_beds()
+	_make_hearts()
+	_sort_plants()
+	_world.entered.connect(func(area: StringName) -> void:
+		if _music() != null:
+			_music().call(&"set_area", area))
+	restore(Save.read(save_path) if saves else {})
+	is_ready = true
+	set_process(true)
+
+
+## The sky has no group of its own, so it is looked for once.
+func _find(type: StringName) -> Node:
+	var found := get_tree().root.find_children("*", type, true, false)
+	return found[0] if not found.is_empty() else null
+
+
+# --- Setting up ---
+
+func _make_beds() -> void:
+	for i in BEDS.size():
+		var place := _world.item("BED%d" % i)
+		var bed := Bed.new()
+		bed.name = "Soil"
+		bed.wants.assign(BEDS[i].wants)
+		bed.is_open = false
+		bed.draws_itself = false
+		if i == 0:
+			bed.seeds_needed = FIRST_SEEDS
+			bed.spots = [bed.spots[1]]
+		else:
+			bed.scale = Vector3.ONE * Bed.FARM_SCALE
+		bed.rim_color = _rim_color(i)
+		place.add_child(bed)
+		bed.paint.set_shader_parameter(&"sleeps", 0)
+		var visual := place.get_node_or_null(^"Visual") as MeshInstance3D
+		if visual != null:
+			visual.material_override = bed.paint
+		bed.spot_filled.connect(func(_spot: int) -> void: save())
+		bed.filled.connect(_on_bed_filled.bind(i))
+		beds.append(bed)
+
+
+## The colour of the layer its plants come from.
+func _rim_color(bed: int) -> Color:
+	return _colors(LAYERS[1 + maxi(bed - 1, 0) / 2])[0]
+
+
+func _colors(area: StringName) -> Array[Color]:
+	var out: Array[Color] = []
+	for hex: String in (Layout.area(area).colors as Array) + (Layout.area(area).accents as Array):
+		out.append(Color(hex))
+	return out
+
+
+func _make_hearts() -> void:
+	for i in range(1, 4):
+		var heart := Heart.new()
+		heart.color = _colors(LAYERS[i])[0]
+		_world.item("HEART%d" % i).add_child(heart)
+		heart.filled.connect(_on_heart_filled.bind(i))
+		hearts.append(heart)
+
+
+func _sort_plants() -> void:
+	var late: Array[StringName] = []
+	for row in BEDS:
+		if row.has("wakes"):
+			late.append(row.wakes)
+	for area in LAYERS:
+		_plants[area] = []
+		if area == &"farm":
+			continue
+		for row in Layout.items(area):
+			var plant := _world.item(row.id) as Plant
+			if plant == null or NEVER_SLEEPS.has(row.id):
+				continue
+			if area != &"root" and late.has(StringName(row.model)):
+				_late.get_or_add(StringName(row.model), []).append(plant)
+			else:
+				_plants[area].append(plant)
+
+
+# --- Saving ---
+
+func state() -> Dictionary:
+	var seeds := []
+	for bed in beds:
+		seeds.append(bed.get_seeds())
+	return {"beds": seeds, "waves": waves_done, "carried": _harvest.counts if _harvest != null else {}}
+
+
+## Puts everything where a save says, at once. An empty one starts a new game. A gate whose bed is full
+## stands open and its heart is ready, so no wave is ever lost.
+func restore(from: Dictionary) -> void:
+	waves_done = clampi(int(from.get("waves", 0)), 0, 3)
+	wave.set_awake(0)
+	wave_now = 0
+	_waiting_line = -1
+	for line: RootLine in _lines.values():
+		line.queue_free()
+	_lines.clear()
+	var seeds: Array = from.get("beds", [])
+	for i in beds.size():
+		beds[i].set_seeds(seeds[i] if i < seeds.size() else [0, 0, 0])
+	if _harvest != null:
+		_harvest.set_counts(from.get("carried", {}))
+	for gate in _world.gates:
+		if gate != null:
+			gate.close()
+	for i in beds.size():
+		var full := beds[i].is_full()
+		if full and BEDS[i].has("gate"):
+			_world.gates[BEDS[i].gate].open(0.0)
+		var out := i == 0 or beds[i - 1].is_full()
+		beds[i].is_open = out
+		if i > 0:
+			var slider: Slider3D = _world.item("BED%d" % i)
+			if out:
+				slider.slide_out(0.0)
+			else:
+				slider.slide_in(0.0)
+	var awake := 0
+	for i in range(1, LAYERS.size()):
+		var on := i <= waves_done
+		_world.set_awake(LAYERS[i], 1.0 if on else 0.0)
+		awake |= int(on) << i
+		for plant: Plant in _plants[LAYERS[i]]:
+			_set_plant(plant, on)
+	wave.set_awake(awake)
+	for i in BEDS.size():
+		if BEDS[i].has("wakes"):
+			for plant: Plant in _late.get(BEDS[i].wakes, []):
+				_set_plant(plant, beds[i].is_full())
+	for i in hearts.size():
+		hearts[i].strength = 1.0
+		hearts[i].set_state(_heart_state(i + 1))
+	_held_back = _is_held_back()
+	if _sky != null:
+		_sky.set_stage(_sky_stage(), 0.0)
+	var music := _music()
+	if music != null:
+		music.call(&"set_parts_for", waves_done)
+		if _held_back:
+			music.call(&"set_held_back")
+	_breathe(waves_done)
+	_saved = JSON.stringify(state())
+	_draw_lines_later()
+
+
+func _set_plant(plant: Plant, awake: bool) -> void:
+	if awake:
+		plant.show_awake()
+	else:
+		plant.sleep()
+
+
+## Roots of full beds, once physics knows where the gates hang.
+func _draw_lines_later() -> void:
+	# Beds that fill from now on send their own light.
+	var full := range(beds.size()).filter(func(i: int) -> bool: return beds[i].is_full())
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	for i: int in full:
+		if beds[i].is_full() and not _lines.has(i):
+			_lay(i).show_lit()
+
+
+func save() -> void:
+	if not saves or not is_ready:
+		return
+	_save_in = SAVE_EVERY
+	var text := JSON.stringify(state())
+	if text != _saved and Save.write(state(), save_path) == OK:
+		_saved = text
+
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST, NOTIFICATION_WM_GO_BACK_REQUEST]:
+		save()
+
+
+# --- Where the game is ---
+
+func _gate_of_layer(layer: int) -> int:
+	return layer - 1
+
+
+func _bed_of_gate(gate: int) -> int:
+	return gate * 2
+
+
+func _heart_state(layer: int) -> Heart.State:
+	if layer <= waves_done:
+		return Heart.State.AWAKE
+	var open := beds[_bed_of_gate(_gate_of_layer(layer))].is_full()
+	return Heart.State.READY if open and layer == waves_done + 1 else Heart.State.DARK
+
+
+## The music waits from a full gate bed until the heart behind the gate is held.
+func _is_held_back() -> bool:
+	return waves_done < 3 and beds[_bed_of_gate(waves_done)].is_full()
+
+
+func _sky_stage() -> int:
+	var stage := WAVE_SKY[waves_done]
+	for i in beds.size():
+		if beds[i].is_full():
+			stage = maxi(stage, BEDS[i].sky)
+	return stage
+
+
+# --- Beds, pulse and gates ---
+
+func _on_bed_filled(bed: int) -> void:
+	bed_filled.emit(bed)
+	save()
+	if _sky != null:
+		_sky.set_stage(_sky_stage(), 6.0)
+	var opens: bool = BEDS[bed].has("gate")
+	_after(GROW, func() -> void:
+		if bed > 0:
+			_raise_bed(bed + 1)
+		if not opens:
+			_send_light(bed)
+		elif BEDS[bed].gate < 3:
+			_hold_back()
+			_after(FOLD, _send_light.bind(bed))
+		else:
+			_after(FOLD, _send_light.bind(bed)))
+
+
+func _raise_bed(bed: int) -> void:
+	if bed >= beds.size():
+		return
+	(_world.item("BED%d" % bed) as Slider3D).slide_out(2.4)
+	Sounds.play(self, &"stone", beds[bed].global_position, 1.4, -6.0)
+	beds[bed].is_open = true
+	if _harvest != null:
+		_harvest.check_rings()
+
+
+func _hold_back() -> void:
+	_held_back = true
+	_next_beat = _time + FOLD
+	if _music() != null:
+		_music().call(&"hold_back")
+
+
+func _lay(bed: int) -> RootLine:
+	var line := RootLine.new()
+	add_child(line)
+	var bottom := 1000.0
+	if BEDS[bed].has("gate"):
+		if BEDS[bed].gate > 0:
+			bottom = _gate_middle(BEDS[bed].gate).y + WAIT_ABOVE
+	else:
+		for plant: Plant in _late[BEDS[bed].wakes]:
+			bottom = minf(bottom, plant.global_position.y)
+	line.lay(beds[bed].global_position, _world.gates[0].reach(), bottom)
+	_lines[bed] = line
+	return line
+
+
+func _gate_middle(gate: int) -> Vector3:
+	var sum := Vector3.ZERO
+	for petal in _world.gates[gate].petals:
+		sum += petal.global_position
+	return sum / _world.gates[gate].petals.size()
+
+
+func _send_light(bed: int) -> void:
+	var line := _lay(bed)
+	if BEDS[bed].has("gate"):
+		line.stays = true
+		line.arrived.connect(func() -> void: _waiting_line = bed)
+	else:
+		var left: Array = _late[BEDS[bed].wakes].duplicate()
+		var note := [0]
+		line.passed_height.connect(func(y: float) -> void:
+			for plant: Plant in left.duplicate():
+				if plant.global_position.y >= y - 0.5:
+					left.erase(plant)
+					plant.wake(note[0])
+					note[0] += 1)
+	line.run()
+
+
+func _open_gate(bed: int) -> void:
+	var gate: int = BEDS[bed].gate
+	_waiting_line = -1
+	_lines[bed].sink()
+	_world.gates[gate].open(2.4)
+	Sounds.play(self, &"stone", _gate_middle(gate), 1.0, 4.0, false)
+	if gate == 0:
+		_raise_bed(1)
+	if gate < hearts.size():
+		hearts[gate].set_state(_heart_state(gate + 1))
+	if gate == 3:
+		_breathe(waves_done)
+	gate_opened.emit(gate)
+	save()
+
+
+## The warm air reaches down to the deepest layer that is awake.
+func _breathe(layers: int) -> void:
+	var breath := get_tree().get_first_node_in_group(&"breath")
+	if breath == null:
+		return
+	if layers > 0:
+		breath.call(&"set_reach", float(Layout.area(LAYERS[layers]).bottom) - (5.5 if _world.gates[3].is_open else 0.0))
+	breath.call(&"set_awake", layers > 0)
+
+
+# --- Hearts and waves ---
+
+func _on_heart_filled(hand: Node3D, layer: int) -> void:
+	start_wave(layer, hand)
+
+
+## Seconds since the drop, negative before it.
+func beat_time() -> float:
+	var music := _music()
+	return music.call(&"beat_time") if music != null else _time - _drop_at
+
+
+func start_wave(number: int, hand: Node3D = null) -> void:
+	if wave_now != 0:
+		return
+	wave_now = number
+	_palm = hand
+	_thumped = false
+	_notes = 0
+	# The gathering starts on the next heartbeat.
+	_drop_at = _time + fposmod(_next_beat - _time, HEARTBEAT) + BUILD[number]
+	if _music() != null:
+		_music().call(&"drop", number)
+	hearts[number - 1].set_state(Heart.State.FULL)
+	_gather_specks(hearts[number - 1])
+	_breathe(number)
+	wave.play(_legs(number), beat_time)
+	wave_started.emit(number)
+
+
+## The ways of the light, GAME_PLAN 3.5 to 3.7.
+func _legs(number: int) -> Array[WakeWave.Leg]:
+	var area := Layout.area(LAYERS[number])
+	var top := float(area.top)
+	var bottom := float(area.bottom)
+	var heart := hearts[number - 1].global_position
+	var plants: Array[Node3D] = []
+	plants.assign(_plants[LAYERS[number]])
+	for kind in _late:
+		for plant: Plant in _late[kind]:
+			if World.area_of(plant.global_position.y) == LAYERS[number]:
+				plants.append(plant)
+	var mine := 1 << number
+	var out: Array[WakeWave.Leg] = []
+	match number:
+		1:
+			out.append(_leg(WakeWave.DOWN, Vector3(0, top, 0), -BUILD[1], (top - heart.y) / 2.4, top - heart.y, mine, 0, Vector2(WakeWave.ASLEEP, WakeWave.DIMMED), 0.0))
+			# From under the heart, so the first cap opens on beat 1.
+			var from := heart.y - 1.3
+			out.append(_leg(WakeWave.UP, Vector3(0, from, 0), 0.0, 4.0, top - from, mine, 0, Vector2(WakeWave.DIMMED, WakeWave.AWAKE), 1.0, plants))
+			out.append(_leg(WakeWave.BALL, Vector3.ZERO, (top - from) / 4.0 + 0.4, 7.5, 21.0, 0, 1, Vector2.ONE * 2.0, 0.7))
+		2:
+			out.append(_leg(WakeWave.DOWN, Vector3(0, top, 0), -2.4, (top - bottom) / 1.2, top - bottom, mine, 0, Vector2(WakeWave.ASLEEP, WakeWave.DIMMED), 0.0))
+			out.append(_leg(WakeWave.AROUND, Vector3(0, 290.0, 0), 0.0, 22.5 / 0.6, 360.0, mine, 0, Vector2(WakeWave.DIMMED, WakeWave.AWAKE), 1.0, plants))
+			out.append(_leg(WakeWave.UP, Vector3(0, top - 1.0, 0), 9.6, 8.75, -top + 1.0, 0, 2, Vector2.ONE * 2.0, 1.0))
+		3:
+			out.append(_leg(WakeWave.DOWN, Vector3(0, heart.y, 0), -3.6, 5.0, heart.y - bottom, mine, 0, Vector2(WakeWave.DIMMED + 0.6, WakeWave.ASLEEP + 0.4), 1.0))
+			out.append(_leg(WakeWave.UP, Vector3(0, bottom, 0), 0.0, 10.0, -bottom, mine, 6, Vector2(WakeWave.ASLEEP + 0.4, WakeWave.AWAKE), 1.0, plants))
+			out.append(_leg(WakeWave.BALL, Vector3.ZERO, -bottom / 10.0 + 0.2, 10.0, 21.0, 0, 1, Vector2.ONE * 2.0, 0.7))
+	var colors := _colors(LAYERS[number])
+	for leg in out:
+		leg.colors = colors
+	return out
+
+
+func _leg(shape: int, origin: Vector3, start: float, speed: float, length: float, moving: int, crossed: int, levels: Vector2, rim: float, things: Array[Node3D] = []) -> WakeWave.Leg:
+	var leg := WakeWave.Leg.new()
+	leg.shape = shape
+	leg.origin = origin
+	leg.start = start
+	leg.speed = speed
+	leg.length = length
+	leg.moving = moving
+	leg.crossed = crossed
+	leg.levels = levels
+	leg.rim = rim
+	leg.things = things
+	return leg
+
+
+func _on_front_passed(node: Node3D, _leg_number: int) -> void:
+	var plant := node as Plant
+	if plant == null:
+		return
+	# New plants of this layer only stir. A bed brings them out.
+	if _late.get(plant.kind.id, []).has(plant):
+		plant.twitch()
+	elif plant.kind.id == &"mushroom_cap":
+		plant.wake(_notes)
+		_notes += 1
+	else:
+		plant.wake(_notes + 5)
+
+
+func _on_wave_finished() -> void:
+	waves_done = wave_now
+	wave_now = 0
+	_held_back = false
+	hearts[waves_done - 1].set_state(Heart.State.AWAKE)
+	_world.set_awake(LAYERS[waves_done], 1.0)
+	if _specks != null:
+		_specks.emitting = false
+	save()
+	wave_done.emit(waves_done)
+
+
+## The heart draws the last light in: specks drift to it from all around.
+func _gather_specks(heart: Heart) -> void:
+	if _specks == null:
+		_specks = CPUParticles3D.new()
+		var speck := SphereMesh.new()
+		speck.radius = 0.012
+		speck.height = 0.024
+		speck.radial_segments = 6
+		speck.rings = 3
+		var shine := StandardMaterial3D.new()
+		shine.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		shine.disable_fog = true
+		speck.material = shine
+		_specks.mesh = speck
+		_specks.amount = 60
+		_specks.lifetime = 1.6
+		_specks.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE_SURFACE
+		_specks.emission_sphere_radius = 2.6
+		_specks.gravity = Vector3.ZERO
+		_specks.radial_accel_min = -2.2
+		_specks.radial_accel_max = -1.8
+		_specks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_specks)
+	((_specks.mesh as SphereMesh).material as StandardMaterial3D).albedo_color = heart.color.lightened(0.5)
+	_specks.global_position = heart.global_position
+	_specks.emitting = true
+
+
+# --- Every frame ---
+
+func _process(delta: float) -> void:
+	_time += delta
+	if _held_back and _time >= _next_beat and (wave_now == 0 or beat_time() < -BUILD[wave_now]):
+		_next_beat = maxf(_next_beat + HEARTBEAT, _time)
+		_heartbeat()
+	if _waiting_line >= 0 and _is_near(_gate_middle(BEDS[_waiting_line].gate)):
+		_open_gate(_waiting_line)
+	if wave_now != 0:
+		_follow_wave(delta)
+	_save_in -= delta
+	if _save_in <= 0.0:
+		save()
+
+
+func _heartbeat() -> void:
+	for heart in hearts:
+		heart.beat()
+	for line: RootLine in _lines.values():
+		line.beat()
+
+
+## Without a player everybody is near, so the game can run by itself.
+func _is_near(point: Vector3) -> bool:
+	var player := get_tree().get_first_node_in_group(&"player")
+	var head := player.get(&"head") as Node3D if player != null else null
+	return head == null or head.global_position.distance_to(point) < NEAR_GATE
+
+
+func _follow_wave(delta: float) -> void:
+	var time := beat_time()
+	_world.set_awake(LAYERS[wave_now], wave.brightness(1 << wave_now))
+	var heart := hearts[wave_now - 1]
+	if time < 0.0:
+		var gathered := clampf(1.0 + time / BUILD[wave_now], 0.0, 1.0)
+		heart.strength = lerpf(1.0, 1.25, gathered)
+		_specks.emitting = time < -0.9
+		_next_rumble -= delta
+		if _next_rumble <= 0.0 and time < -BUILD[wave_now] * 0.25 and time > -BUILD[wave_now]:
+			_next_rumble = 0.1
+			_pulse(_palm, lerpf(0.1, 0.4, gathered), 0.1)
+	elif not _thumped:
+		_thumped = true
+		_held_back = false
+		heart.strength = 1.0
+		heart.beat()
+		var player := get_tree().get_first_node_in_group(&"player")
+		if player != null:
+			var hit: Vector2 = [Vector2(0.8, 0.12), Vector2(1.0, 0.15), Vector2(1.0, 0.2)][wave_now - 1]
+			_pulse(player.get(&"left_hand"), hit.x, hit.y)
+			_pulse(player.get(&"right_hand"), hit.x, hit.y)
+		if _sky != null:
+			_sky.set_stage(maxi(_sky_stage(), WAVE_SKY[wave_now]), 9.0)
+
+
+func _pulse(hand: Node3D, strength: float, seconds: float) -> void:
+	if is_instance_valid(hand) and hand.has_method(&"pulse"):
+		hand.call(&"pulse", strength, seconds)
+
+
+func _after(seconds: float, what: Callable) -> void:
+	create_tween().tween_callback(what).set_delay(seconds)
+
+
+func _music() -> Node:
+	return get_node_or_null(^"/root/Music")

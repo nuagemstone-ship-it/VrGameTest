@@ -19,6 +19,8 @@ const OUTLINE_SHADER := preload("res://shaders/outline.gdshader")
 @export_range(0.0, 3.0) var glow := 0.0
 ## Cave layer it sleeps with, or -1. See WakeWave.
 @export_range(-1, 30) var sleeps := -1
+## How small it is while it sleeps.
+@export var asleep_size := 0.35
 ## One cut piece is one seed, up to this many per plant until it has grown back.
 @export var most_seeds := 6
 @export var regrow_seconds := 40.0

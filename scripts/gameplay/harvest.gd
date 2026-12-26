@@ -111,7 +111,7 @@ func set_counts(saved: Dictionary) -> void:
 		if PlantKinds.TABLE.has(id) and int(saved[name]) > 0:
 			counts[id] = int(saved[name])
 			_kinds[id] = PlantKinds.named(id)
-	_check_rings()
+	check_rings()
 
 
 ## Sends a piece to the hand now, however far away it is.
@@ -224,7 +224,7 @@ func _arrive(flight: Flight) -> void:
 		crop.seeds_left -= 1
 		_add(kind)
 		collected.emit(kind, counts[kind.id])
-		_check_rings()
+		check_rings()
 
 
 func _add(kind: PlantKind) -> void:
@@ -247,7 +247,7 @@ func wanted(kind: PlantKind) -> int:
 
 ## Closes the ring of every kind there is now enough of, with two notes and a tick.
 ## Call it when beds appear or change by themselves.
-func _check_rings() -> void:
+func check_rings() -> void:
 	for id in _kinds:
 		var want := wanted(_kinds[id])
 		var enough: bool = want > 0 and counts.get(id, 0) >= want

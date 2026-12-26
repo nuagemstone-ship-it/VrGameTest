@@ -159,6 +159,11 @@ func bounce_off(swing: int) -> void:
 	Sounds.play(self, &"ting", global_transform * edge_start)
 
 
+## Something that does not want to be cut yet.
+func knock() -> void:
+	_pulse(0.35, 0.05)
+
+
 ## A thin sheet of light behind the edge, only while it moves fast enough to cut.
 func _draw_trail(now: PackedVector3Array, speed: float) -> void:
 	if speed > min_speed:
