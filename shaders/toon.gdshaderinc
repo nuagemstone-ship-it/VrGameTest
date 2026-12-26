@@ -6,29 +6,67 @@ uniform float glow : hint_range(0.0, 3.0) = 0.0;
 /// Extra shine of the parts a model marks with vertex alpha below 1.
 uniform float marked_glow : hint_range(0.0, 3.0) = 1.0;
 
-/// Which cave layer this surface sleeps with. -1 never sleeps.
+/// Which area this surface sleeps with, 0 to 4 from the farm down. -1 never sleeps.
 uniform int sleeps : hint_range(-1, 30) = -1;
+
+// The wake wave. scripts/gameplay/wake_wave.gd sets all of these and holds the same sums.
+/// Where the front starts, how far it has come, and how wide its edge is. Metres, or degrees when it turns.
 global uniform vec3 wake_origin;
 global uniform float wake_radius;
+global uniform float wake_width;
+/// 0 height above the origin, 1 depth below it, 2 degrees around, 3 along the floor and up the walls, 4 a ball.
+global uniform int wake_shape;
 global uniform vec4 wake_color : source_color;
-/// The layer the wave is moving through now, and one bit for every layer already awake.
-global uniform int wake_layer;
+/// One bit for every area: already awake, changed by the front, and only crossed by its bright rim.
 global uniform int wake_awake;
+global uniform int wake_moving;
+global uniform int wake_crossed;
+/// Ahead of the front and behind it: 0 dimmed, 1 asleep, 2 awake.
+global uniform vec2 wake_levels;
 
-const float WAKE_WIDTH = 1.5;
+/// How far along the wave's way a point lies.
+float wake_way(vec3 at) {
+	vec3 from = at - wake_origin;
+	if (wake_shape == 0) {
+		return from.y;
+	}
+	if (wake_shape == 1) {
+		return -from.y;
+	}
+	if (wake_shape == 2) {
+		// The origin's y holds the angle it starts from.
+		return mod(degrees(atan(from.z, from.x)) - wake_origin.y, 360.0);
+	}
+	return wake_shape == 3 ? length(from.xz) + from.y : length(from);
+}
 
-/// Turns the final colour into its sleeping version outside the wave, with a bright front at the edge.
-void sleep(inout vec3 color, inout vec3 shine, vec3 world_pos) {
-	if (sleeps < 0 || ((wake_awake >> sleeps) & 1) == 1) {
+/// Gives a colour its sleeping look, and the bright rim where the front is.
+void sleep(inout vec3 color, inout vec3 shine, vec3 at) {
+	if (sleeps < 0) {
 		return;
 	}
-	float behind = sleeps == wake_layer ? wake_radius - distance(world_pos, wake_origin) : -100.0;
-	float awake = smoothstep(-0.5, 0.5, behind);
-	float front = smoothstep(-0.5, 0.0, behind) * (1.0 - smoothstep(0.0, WAKE_WIDTH - 0.5, behind));
+	bool awake = ((wake_awake >> sleeps) & 1) == 1;
+	bool moving = ((wake_moving >> sleeps) & 1) == 1;
+	bool crossed = ((wake_crossed >> sleeps) & 1) == 1;
+	if (awake && !moving && !crossed) {
+		return;
+	}
+	float level = awake ? 2.0 : 1.0;
+	float rim = 0.0;
+	if (moving || crossed) {
+		// The middle of the edge is the front itself, so light and beat fall together.
+		float x = (wake_radius - wake_way(at)) / wake_width;
+		if (moving) {
+			level = mix(wake_levels.x, wake_levels.y, smoothstep(-0.5, 0.5, x));
+		}
+		rim = smoothstep(-0.5, 0.5, x) * (1.0 - smoothstep(0.5, 2.0, x)) * wake_color.a;
+	}
+	vec3 full = color;
 	float grey = dot(color, vec3(0.3, 0.55, 0.15));
-	vec3 asleep = mix(vec3(grey), color, 0.25) * vec3(0.16, 0.22, 0.4);
-	color = mix(asleep, color, awake);
-	shine = shine * awake + wake_color.rgb * front;
+	vec3 asleep = mix(vec3(grey), color, 0.25) * vec3(0.16, 0.22, 0.4) * mix(0.35, 1.0, min(level, 1.0));
+	float woken = clamp(level - 1.0, 0.0, 1.0);
+	color = mix(asleep, full, woken);
+	shine = shine * woken + mix(full, wake_color.rgb, 0.6) * rim * 0.6;
 }
 
 /// Light in two flat steps. The shaded side keeps a tinted base, but only for the sun:

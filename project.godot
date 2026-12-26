@@ -47,9 +47,25 @@ wake_color={
 "type": "color",
 "value": Color(1, 0.85, 0.5, 1)
 }
-wake_layer={
+wake_width={
+"type": "float",
+"value": 1.5
+}
+wake_shape={
 "type": "int",
-"value": -1
+"value": 0
+}
+wake_moving={
+"type": "int",
+"value": 0
+}
+wake_crossed={
+"type": "int",
+"value": 0
+}
+wake_levels={
+"type": "vec2",
+"value": Vector2(1, 2)
 }
 wake_awake={
 "type": "int",

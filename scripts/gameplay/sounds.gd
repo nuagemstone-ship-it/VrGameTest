@@ -6,7 +6,7 @@ extends Node3D
 const GROUP := &"sounds"
 const RATE := 22050
 const VOICES := 12
-const NAMES: Array[StringName] = [&"slice", &"pop", &"scoop", &"thud", &"grow", &"ting"]
+const NAMES: Array[StringName] = [&"slice", &"pop", &"scoop", &"thud", &"grow", &"ting", &"pluck", &"knock", &"tap", &"stone"]
 const SCALE: Array[int] = [0, 2, 4, 7, 9]
 
 static var replacements: Dictionary[StringName, AudioStream] = {}
@@ -78,7 +78,7 @@ func _play(sound: StringName, at: Vector3, pitch: float, volume_db: float) -> vo
 static func make(sound: StringName) -> AudioStreamWAV:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = sound.hash()
-	var seconds: float = {&"slice": 0.22, &"pop": 0.14, &"scoop": 0.2, &"thud": 0.2, &"grow": 0.6, &"ting": 0.5}[sound]
+	var seconds: float = {&"slice": 0.22, &"pop": 0.14, &"scoop": 0.2, &"thud": 0.2, &"grow": 0.6, &"ting": 0.5, &"pluck": 0.6, &"knock": 0.18, &"tap": 0.35, &"stone": 2.6}[sound]
 	var count := int(seconds * RATE)
 	var bytes := PackedByteArray()
 	bytes.resize(count * 2)
@@ -117,6 +117,21 @@ static func make(sound: StringName) -> AudioStreamWAV:
 			&"ting":
 				# A bright bell: three tones that do not quite agree.
 				out = (sin(TAU * 1175.0 * t) + 0.6 * sin(TAU * 3243.0 * t) * exp(-t * 9.0) + 0.4 * sin(TAU * 6345.0 * t) * exp(-t * 20.0)) * exp(-t * 11.0) * 0.6
+			&"pluck":
+				# A thumb piano on D: a tone with a short metal edge.
+				out = (sin(TAU * 293.7 * t) + 0.35 * sin(TAU * 293.7 * 5.4 * t) * exp(-t * 30.0)) * exp(-t * 7.0) * 0.75
+			&"knock":
+				# Dry wood, no ring.
+				phase += TAU * lerpf(210.0, 120.0, sqrt(u)) / RATE
+				out = sin(phase) * exp(-t * 45.0) * 0.8 + noise * exp(-t * 160.0) * 0.3
+			&"tap":
+				# The pulse of light: a soft low note.
+				out = (sin(TAU * 146.8 * t) + 0.3 * sin(TAU * 293.7 * t)) * exp(-t * 14.0) * 0.8
+			&"stone":
+				# Heavy petals moving: one long dark breath with some grind in it.
+				smooth += (noise - smooth) * 0.035
+				smoother += (smooth - smoother) * 0.2
+				out = smoother * (4.2 + 1.6 * sin(TAU * 13.0 * t)) * sin(PI * pow(u, 0.7))
 		out *= minf(1.0, minf(i / 40.0, (count - i) / 200.0))
 		bytes.encode_s16(i * 2, int(clampf(out * 0.8, -1.0, 1.0) * 32767.0))
 	var wav := AudioStreamWAV.new()
