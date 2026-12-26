@@ -4,6 +4,8 @@ extends Holdable
 ## really travelled, so the cut runs exactly where the swing went.
 
 signal cut_made(width: float)
+## Pulled out of the mushroom it stood in.
+signal pulled_out
 
 ## What the edge can cut.
 const PLANTS := 16
@@ -19,6 +21,10 @@ const LIGHT_SECONDS := 60.0
 const LIGHT_FADE := 5.0
 const LIGHT_REACH := 6.0
 const LIGHT_POWER := 1.4
+## How near the handle a hand must be to pull it out of a mushroom, and how deep it stands in it.
+const PULL_REACH := 0.25
+const HANDLE := Vector3(0.0, 0.0, 0.04)
+const DEEP := 0.13
 
 ## Leave empty for the game's knife.
 @export var model: PackedScene
@@ -42,6 +48,9 @@ var _query := PhysicsShapeQueryParameters3D.new()
 var _box := BoxShape3D.new()
 var _ray := PhysicsRayQueryParameters3D.new()
 var _bounced := 0
+## The plant it stands in at the start of a game, or null.
+var _host: Plant
+var _shimmer := 0.0
 var _trail := MeshInstance3D.new()
 var _trail_paint := ShaderMaterial.new()
 var _trail_edges: Array[PackedVector3Array] = []
@@ -72,11 +81,79 @@ func _ready() -> void:
 	add_child(_trail)
 	_trail.global_transform = Transform3D.IDENTITY
 	_make_light(visual)
+	set_physics_process(is_standing())
 
 
 ## The knife that shines now, or null.
 static func lit() -> Knife:
 	return _lit if is_instance_valid(_lit) and _lit.is_lit() else null
+
+
+## Stands in a plant with the handle towards a point, until a hand pulls it out.
+func stand_in(plant: Plant, towards: Vector3) -> void:
+	_host = plant
+	var way := towards - plant.global_position
+	way.y = 0.0
+	way = way.normalized()
+	var top := plant.global_transform * Vector3(0.0, plant.kind.bounds.end.y, 0.0)
+	# Leaning back to the hand, with the edge away from it.
+	var up := (Vector3.UP + way * 0.7).normalized()
+	var side := up.cross(way).normalized()
+	global_transform = Transform3D(Basis(side, up.cross(side), up), top + way * 0.12 + up * (0.222 - DEEP))
+	var player := _player()
+	if player != null:
+		player.remove_holdable(self)
+	set_physics_process(true)
+
+
+## The player moves everything that lives on it. Not while it stands somewhere else.
+func follow(holster_place: Transform3D, delta: float) -> void:
+	if not is_standing():
+		super(holster_place, delta)
+
+
+func is_standing() -> bool:
+	return is_instance_valid(_host)
+
+
+## Goes to its holster, as if it had been pulled out before.
+func set_free() -> void:
+	if not is_standing():
+		return
+	_host = null
+	_coat.visible = false
+	set_physics_process(false)
+	_join()
+
+
+func _physics_process(_delta: float) -> void:
+	var player := _player()
+	if not is_standing() or player == null:
+		return
+	# Until now it wanted to live on the chest.
+	player.remove_holdable(self)
+	for by: PlayerHand in player.hands:
+		if by.held == null and by.wants_to_take() and by.global_position.distance_to(global_transform * HANDLE) < PULL_REACH:
+			by.use_squeeze()
+			_pull_out(by)
+			return
+
+
+## The cut it leaves takes the front of the cap off.
+func _pull_out(by: PlayerHand) -> void:
+	var plant := _host
+	var plane := Plane((global_basis.y + Vector3.UP * 0.5).normalized(), plant.global_transform * Vector3(0.0, plant.kind.bounds.end.y * 0.72, 0.0))
+	set_free()
+	take(by)
+	by.pulse(0.8, 0.08)
+	_swings += 1
+	plant.cut(plane, by.velocity.limit_length(3.0) + Vector3.UP * 1.5, _swings, self)
+	pulled_out.emit()
+
+
+## One soft glint.
+func glint() -> void:
+	_shimmer = 1.0
 
 
 func is_lit() -> bool:
@@ -96,6 +173,13 @@ func light_up(color: Color) -> void:
 
 
 func _process(delta: float) -> void:
+	if is_standing():
+		# The brightest thing in view, breathing slowly.
+		_shimmer = maxf(_shimmer - delta * 0.7, 0.0)
+		_coat_paint.albedo_color = Color("#fff6d8")
+		_coat.transparency = 1.0 - clampf(0.45 + 0.25 * sin(Time.get_ticks_msec() * 0.0025) + _shimmer, 0.0, 1.0)
+		_coat.visible = true
+		return
 	if not is_lit():
 		return
 	_light_left = maxf(_light_left - delta, 0.0)

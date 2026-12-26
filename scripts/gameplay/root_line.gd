@@ -19,6 +19,8 @@ const LIFT := 0.04
 const CLIMB_FROM := 4.5
 
 var color := Color("#ffd98a")
+## How thick the root is.
+var radius := RADIUS
 ## The light waits at the end until this is set.
 var stays := false
 
@@ -41,7 +43,7 @@ func _ready() -> void:
 	global_transform = Transform3D.IDENTITY
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_paint.shader = preload("res://shaders/root_line.gdshader")
-	_paint.set_shader_parameter(&"radius", RADIUS)
+	_paint.set_shader_parameter(&"radius", radius)
 	_paint.set_shader_parameter(&"color", color)
 	material_override = _paint
 	var ball := SphereMesh.new()
@@ -106,6 +108,13 @@ func climb(from: Vector3, top: float) -> void:
 	_build()
 
 
+## Straight from point to point.
+func through(points: Array[Vector3]) -> void:
+	_points = PackedVector3Array(points)
+	_rim = 0.0
+	_build()
+
+
 func _feel(from: Vector3, to: Vector3) -> Vector3:
 	var ray := PhysicsRayQueryParameters3D.create(from, to, 1)
 	var skip: Array[RID] = []
@@ -138,7 +147,7 @@ func _build() -> void:
 			side = ahead.cross(Vector3.RIGHT if absf(ahead.x) < 0.9 else Vector3.UP).normalized()
 		for k in SIDES:
 			var n := side.rotated(ahead, TAU * k / SIDES)
-			positions.append(_points[i] + n * RADIUS)
+			positions.append(_points[i] + n * radius)
 			normals.append(n)
 			uvs.append(Vector2(length, 0.0))
 			if i > 0:

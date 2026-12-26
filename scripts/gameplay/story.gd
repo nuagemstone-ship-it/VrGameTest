@@ -58,6 +58,15 @@ const HEARTBEAT := 1.2
 const WAIT_ABOVE := 3.0
 const NEAR_GATE := 12.0
 const SAVE_EVERY := 20.0
+## If nothing happens for this long, the next thing to do stirs once.
+const QUIET_SECONDS := 60.0
+## Going this far counts as doing something.
+const MOVED := 1.5
+## The mushroom with the knife, the beds of your own, and the note runs' areas.
+const FIRST_PLANT := &"C1"
+const HOLLOWS: Array[StringName] = [&"HO1", &"HO2"]
+const CHIME_BED := 5
+const TUG_BED := 6
 ## How long the light steps stay out before and after wave 3. This bed brings them out for good.
 const STEPS_STAY: Array[float] = [25.0, 40.0]
 const STEPS_BED := 5
@@ -98,6 +107,12 @@ var _notes := 0
 var _specks: CPUParticles3D
 var _steps: LightSteps
 var _finale: Finale
+var _moths: Moths
+var _runs: NoteRuns
+var _hollows: Array[Hollow] = []
+var _knife: Knife
+var _quiet := 0.0
+var _last_place := Vector3.ZERO
 ## What still happens in this wave: [seconds after the drop, Callable].
 var _events: Array[Array] = []
 
@@ -134,10 +149,13 @@ func _find_world() -> void:
 	_world.entered.connect(func(area: StringName) -> void:
 		if _music() != null:
 			_music().call(&"set_area", area))
+	_make_secrets()
 	if _music() != null:
-		_music().connect(&"beat", func(_n: int) -> void:
+		_music().connect(&"beat", func(n: int) -> void:
 			if _held_back:
-				_heartbeat())
+				_heartbeat()
+			else:
+				_farm_beat(n))
 	restore(Save.read(save_path) if saves else {})
 	is_ready = true
 	set_process(true)
@@ -215,13 +233,44 @@ func _sort_plants() -> void:
 				_plants[area].append(plant)
 
 
+func _make_secrets() -> void:
+	_moths = Moths.new(_world)
+	_moths.found.connect(func(_count: int) -> void: save())
+	_moths.night_changed.connect(func(on: bool) -> void:
+		if _sky != null:
+			_sky.set_night(on)
+		save())
+	_runs = NoteRuns.new(_world)
+	_runs.finished.connect(func(_run: int) -> void: save())
+	add_child(_moths)
+	add_child(_runs)
+	for id in HOLLOWS:
+		var hollow := Hollow.new()
+		_world.item(id).add_child(hollow)
+		hollow.changed.connect(save)
+		_hollows.append(hollow)
+	_knife = _find(&"Knife") as Knife
+	if _knife != null:
+		_knife.pulled_out.connect(save)
+	if _harvest != null:
+		_harvest.collected.connect(func(_kind: PlantKind, _total: int) -> void: _quiet = 0.0)
+		_harvest.poured.connect(func(_kind: PlantKind, _target: Node3D) -> void: _quiet = 0.0)
+
+
+## Which note runs are there: each with its layer, and the farm's after bed 1.
+func _open_runs() -> Array[bool]:
+	return [waves_done >= 1, waves_done >= 2, waves_done >= 3, beds[1].is_full()]
+
+
 # --- Saving ---
 
 func state() -> Dictionary:
 	var seeds := []
 	for bed in beds:
 		seeds.append(bed.get_seeds())
-	return {"beds": seeds, "waves": waves_done, "knots": _finale.seeds(), "crown": _finale.crown.state >= Crown.State.RIDING, "carried": _harvest.counts if _harvest != null else {}}
+	return {"beds": seeds, "waves": waves_done, "knots": _finale.seeds(), "crown": _finale.crown.state >= Crown.State.RIDING,
+			"moths": _moths.state(), "night": _moths.is_night, "runs": _runs.state(), "hollows": _hollows.map(func(h: Hollow) -> Array: return h.state()),
+			"knife": _knife == null or not _knife.is_standing(), "carried": _harvest.counts if _harvest != null else {}}
 
 
 ## Puts everything where a save says, at once. An empty one starts a new game. A gate whose bed is full
@@ -285,6 +334,17 @@ func restore(from: Dictionary) -> void:
 		if _held_back:
 			music.call(&"set_held_back")
 			music.call(&"set_knots", 0 if _is_gathered() else _finale.count())
+	_moths.restore(from.get("moths", []), bool(from.get("night", false)))
+	if _sky != null and _sky.is_night != _moths.is_night:
+		_sky.set_night(_moths.is_night, 0.0)
+	_runs.restore(from.get("runs", []), _open_runs())
+	_show_hollows(from.get("hollows", []), 0.0)
+	if _knife != null:
+		if bool(from.get("knife", false)):
+			_knife.set_free()
+		else:
+			_knife.stand_in(_world.item(FIRST_PLANT) as Plant, _world.item(&"START").global_position)
+	_quiet = 0.0
 	_steps.stay = STEPS_STAY[1 if waves_done >= 3 else 0]
 	_steps.reset(beds[STEPS_BED].is_full())
 	_breathe(waves_done)
@@ -323,6 +383,16 @@ func save() -> void:
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST, NOTIFICATION_WM_GO_BACK_REQUEST]:
 		save()
+
+
+func _show_hollows(saved: Array, seconds: float) -> void:
+	for i in _hollows.size():
+		var slider: Slider3D = _world.item(HOLLOWS[i])
+		if waves_done >= 4 and not slider.is_out:
+			slider.slide_out(seconds)
+		elif waves_done < 4:
+			slider.slide_in(0.0)
+		_hollows[i].restore(saved[i] if i < saved.size() else [], waves_done >= 4)
 
 
 # --- Where the game is ---
@@ -374,6 +444,7 @@ func _on_bed_filled(bed: int) -> void:
 	if MUSIC_PARTS.has(bed) and _music() != null:
 		_music().call(&"set_part", MUSIC_PARTS[bed], 1.0, 2.0)
 	var opens: bool = BEDS[bed].has("gate")
+	_runs.set_open(_open_runs())
 	_after(GROW, func() -> void:
 		if bed > 0:
 			_raise_bed(bed + 1)
@@ -678,6 +749,9 @@ func _on_wave_finished() -> void:
 	wave_now = 0
 	_held_back = false
 	hearts[waves_done - 1].set_state(Heart.State.AWAKE)
+	_runs.set_open(_open_runs())
+	if waves_done == 4:
+		_show_hollows([], 2.4)
 	_world.set_awake(LAYERS[waves_done], 1.0)
 	_steps.stay = STEPS_STAY[1 if waves_done >= 3 else 0]
 	if _specks != null:
@@ -728,9 +802,56 @@ func _process(delta: float) -> void:
 			_world.set_awake(LAYERS[i], wave.brightness(1 << i))
 	if wave_now != 0:
 		_follow_wave(delta)
+	_watch(delta)
 	_save_in -= delta
 	if _save_in <= 0.0:
 		save()
+
+
+## When the player does nothing for a minute, the next thing to do stirs once, softly.
+func _watch(delta: float) -> void:
+	var player := PlantAbility.find_player(self)
+	if player == null:
+		return
+	_quiet += delta
+	if player.global_position.distance_to(_last_place) > MOVED:
+		_last_place = player.global_position
+		_quiet = 0.0
+	if _quiet > QUIET_SECONDS and wave_now == 0:
+		_quiet = 0.0
+		hint()
+
+
+func hint() -> void:
+	if _knife != null and _knife.is_standing():
+		_knife.glint()
+		return
+	for heart in hearts:
+		if heart.state == Heart.State.READY:
+			heart.beat()
+			return
+	for bed in beds:
+		if bed.is_open and not bed.is_full():
+			bed.nudge()
+			return
+	for knot in _finale.knots:
+		if knot.is_open and not knot.is_full():
+			knot.beat()
+			return
+
+
+## The farm keeps the beat: the mill creaks, the crystalroots chime in the wind, the melons tug.
+func _farm_beat(n: int) -> void:
+	if wave_now != 0 or _world.here != &"farm":
+		return
+	if n % 4 == 0 and beds[1].is_full():
+		Sounds.play(self, &"creak", _world.sails.global_position, 1.0, -8.0)
+	if n % 8 in [2, 5] and beds[CHIME_BED].is_full():
+		Sounds.play(self, &"bell", beds[CHIME_BED].global_position, 2.0 * Sounds.note(posmod(n, 5)), -14.0, false)
+	if n % 8 == 4 and beds[TUG_BED].is_full():
+		for plant in beds[TUG_BED].plants():
+			if plant.kind.id == &"crop_melon" and not plant.is_growing():
+				plant.squash(-0.12)
 
 
 func _heartbeat() -> void:

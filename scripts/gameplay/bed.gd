@@ -124,6 +124,19 @@ func pour(kind: PlantKind) -> void:
 		filled.emit()
 
 
+## What it still wants stirs once, softly.
+func nudge() -> void:
+	for slot in _slots:
+		if slot.seeds < seeds_needed:
+			var tween := slot.seedling.create_tween()
+			var size := slot.seedling.scale
+			tween.tween_property(slot.seedling, ^"scale", size * 1.5, 0.4).set_trans(Tween.TRANS_SINE)
+			tween.tween_property(slot.seedling, ^"scale", size, 0.8).set_trans(Tween.TRANS_SINE)
+	var rim := create_tween()
+	rim.tween_method(func(w: float) -> void: _rim.set_shader_parameter(&"thickness", w), 0.009, 0.022, 0.4)
+	rim.tween_method(func(w: float) -> void: _rim.set_shader_parameter(&"thickness", w), 0.022, 0.009, 0.8)
+
+
 func _seedling_size(slot: Slot) -> float:
 	return lerpf(SEEDLING_SIZE, 0.35, float(slot.seeds) / seeds_needed)
 
