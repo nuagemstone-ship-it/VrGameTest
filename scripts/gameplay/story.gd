@@ -127,6 +127,8 @@ func _ready() -> void:
 
 
 func _find_world() -> void:
+	# Now, so that the first cut is not silent and nothing is loaded while somebody plays.
+	Sounds.of(self)
 	_world = get_tree().get_first_node_in_group(&"world")
 	if _world == null:
 		return

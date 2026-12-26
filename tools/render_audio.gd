@@ -1,6 +1,6 @@
 extends SceneTree
-## Makes all music and place sounds and writes them to assets/audio, compressed (QOA).
-## Run it after every change in music_parts.gd, sfx_parts.gd or synth.gd, and commit the files:
+## Makes all music and sounds and writes them to assets/audio, compressed (QOA).
+## Run it after every change in music_parts.gd, sfx_parts.gd, sound_parts.gd or synth.gd, and commit the files:
 ## godot --headless --xr-mode off -s tools/render_audio.gd
 
 var _bytes := 0
@@ -15,6 +15,8 @@ func _init() -> void:
 	for sound in SfxParts.NAMES:
 		_save(sound, SfxParts.make(sound), false)
 	_save(&"wind", SfxParts.make_wind(), true)
+	for sound in SoundParts.NAMES:
+		_save(SoundParts.file_name(sound), SoundParts.make(sound), false)
 	print("all sounds: %.2f MB" % (_bytes / 1e6))
 	quit()
 

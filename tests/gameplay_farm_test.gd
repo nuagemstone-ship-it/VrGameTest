@@ -40,6 +40,7 @@ func _init() -> void:
 	await _pouring()
 	await _limit()
 	_saving()
+	_sounds()
 	quit(1 if _failed else 0)
 
 
@@ -365,12 +366,34 @@ func _saving() -> void:
 	_check("a damaged save reads as empty", Save.read(path) == {})
 	DirAccess.remove_absolute(path)
 	_check("no save reads as empty", Save.read(path) == {})
-	for sound in Sounds.NAMES:
-		var wav := Sounds.make(sound)
-		var peak := 0
-		for i in range(0, wav.data.size(), 2):
-			peak = maxi(peak, absi(wav.data.decode_s16(i)))
-		_check("sound %s: %.2f s, peak %.2f" % [sound, wav.get_length(), peak / 32767.0], peak > 6000 and peak < 32767)
+
+
+## The files are up to date with their recipe, and all there the moment Sounds is.
+func _sounds() -> void:
+	Sounds.of(_world).free()
+	var sounds := Sounds.of(_world)
+	for sound in SoundParts.NAMES:
+		var recipe := SoundParts.make(sound)
+		var file := sounds._sounds.get(sound) as AudioStreamWAV
+		if file == null:
+			_check("sound %s is there" % sound, false)
+			continue
+		var player := file.instantiate_playback()
+		player.start(0.0)
+		# Godot's resampler is two samples late.
+		var heard := player.mix_audio(AudioServer.get_mix_rate() / Synth.RATE, recipe.size() + 2)
+		var peak := 0.0
+		var wrong := 0.0
+		var all := 0.0
+		for i in mini(recipe.size(), heard.size() - 2):
+			peak = maxf(peak, absf(heard[i + 2].x))
+			wrong += (heard[i + 2].x - recipe[i]) ** 2
+			all += recipe[i] ** 2
+		var clean := 10.0 * log(all / maxf(wrong, 1e-9)) / log(10.0)
+		_check("sound %s: %.2f s, peak %.2f, noise %.0f dB below it" % [sound, file.get_length(), peak, clean],
+				clean > 10.0 and peak > 0.18 and peak < 1.0 and absf(file.get_length() - float(recipe.size()) / Synth.RATE) < 0.01)
+	Sounds.play(_world, &"slice", Vector3.ZERO)
+	_check("the very first sound plays", sounds._voices[0].stream == sounds._sounds[&"slice"])
 
 
 ## All eight real plants, cut twice, end up whole again after their own time.
