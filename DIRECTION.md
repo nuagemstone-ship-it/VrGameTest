@@ -7,6 +7,7 @@ When the owner corrects something, it goes in the log at the bottom and the rule
 - Solo VR game for Meta Quest 3, made in Godot. A personal project.
 - A small farm sits on top of a huge cave. You climb down, harvest strange plants, haul them up and grow them. What you grow takes you deeper.
 - **Pull deeper:** the cave is asleep. Plants from each layer, grown on the farm, wake the next one with light, colour, music and new routes. At the bottom is the giant root that feeds everything. The farm changes as the cave wakes. It is told without words.
+- **The wake moment is the big payoff:** the whole cave lights up in a wave spreading from where you woke it, and the music drops as it goes.
 
 ## Movement (matters most)
 - Gilla-style arm movement: hands plant on surfaces and push the body, and swing speed becomes the jump. It should end up better than Gorilla Tag's.
@@ -22,13 +23,14 @@ When the owner corrects something, it goes in the log at the bottom and the rule
 ## Hands and body
 - No visible body for now, only hands.
 - Hands have 3 fingers in total: two fingers and a thumb, set close together. Our own design, not a copy of Gilla's model.
-- Shape follows the owner's reference: forearm and wrist visible, slim palm, two slim fingers in a slight V, thumb out to the side, reddish-brown skin.
+- Shape follows the owner's reference: forearm and wrist visible, slim palm, two short slim fingers in a slight V, thumb out to the side.
+- Colour: orange left hand, blue right hand. Not brown or skin-coloured.
 - Each hand is one connected mesh bent by a skeleton. Fingers never look like separate pieces stuck on.
 
 ## Farming
 - A knife with **real mesh slicing**: crops and mushrooms split exactly where the blade passes, and pieces can be cut again. It must feel very satisfying.
 - Plants regrow from the stump that is left.
-- A bag you swipe across the ground to scoop up loose pieces.
+- **No bag.** Cut pieces collect themselves: they tumble for a moment, then fly into your hand in a quick, satisfying stream. What you carry floats as small glowing seeds round your wrist. Hold your hand over a planting bed to pour them out.
 - The limit on loose pieces is found by testing on Quest, not guessed low.
 
 ## Look
@@ -61,3 +63,4 @@ When the owner corrects something, it goes in the log at the bottom and the rule
 - 2026-12-26: hands must be one connected mesh with skeleton animation, not separate finger shapes.
 - 2026-12-26: hand shape should look like the Gilla screenshot (forearm, slim fingers, brown skin).
 - 2026-12-26: owner is away from home, so make the full game before asking for a headset test, and make no small releases.
+- 2026-12-26: brown hands were ugly; back to the original orange and blue, with smaller fingers.
