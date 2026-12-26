@@ -50,6 +50,11 @@ func _init() -> void:
 	for gate in world.gates:
 		gate.open(0.0)
 	if awake:
+		var breath := Breath.new()
+		root.add_child(breath)
+		breath.set_reach(-67.5)
+		breath.is_awake = true
+		breath.strength = 1.0
 		for step in world.light_steps:
 			step.slide_out(0.0)
 	for id in ["BED1", "BED2", "BED3", "BED4", "BED5", "BED6"]:

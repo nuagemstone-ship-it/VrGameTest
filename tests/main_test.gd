@@ -31,4 +31,5 @@ func _run() -> void:
 	_check("the knife is with the player", knife.global_position.distance_to(player.head.global_position) < 0.8)
 	_check("there are plants to cut", get_nodes_in_group(&"plant").size() > 0 or not main.find_children("*", "Plant", true, false).is_empty())
 	_check("seeds have somewhere to go", get_first_node_in_group(Harvest.GROUP) != null)
+	_check("the rising air is there", get_first_node_in_group(&"breath") != null)
 	quit(1 if failed else 0)

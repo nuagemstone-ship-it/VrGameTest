@@ -1,5 +1,5 @@
 class_name Sails
-extends AnimatableBody3D
+extends StaticBody3D
 ## The windmill's sails. One solid moving body: grip a sail and it takes you round.
 
 ## Turns a minute once the farm is awake.
@@ -14,7 +14,7 @@ var _change := 1.0
 func _init() -> void:
 	collision_layer = 1
 	collision_mask = 0
-	sync_to_physics = false
+	process_physics_priority = -20
 
 
 ## 1 is full speed, 0 stands still. Reached softly.
