@@ -10,16 +10,24 @@ const MODEL := "res://assets/models/farm_bed.glb"
 const SEEDLING_SIZE := 0.12
 const GROW_SECONDS := 2.4
 const POUR_REACH := 0.6
+## Every bed on the farm but the first has this size.
+const FARM_SCALE := 1.5
 
 ## The plant each spot wants, by its name in PlantKinds.
 @export var wants: Array[StringName] = [&"mushroom_cap"]
 @export var seeds_needed := 10
 ## Where plants stand, in the bed's own space. As many as `wants` are used.
 @export var spots: Array[Vector3] = [Vector3(-0.45, 0.33, 0), Vector3(0, 0.33, 0), Vector3(0.45, 0.33, 0)]
+## A bed that is not open yet wants nothing.
+@export var is_open := true
+## Off when something else draws the bed. Give that thing `paint` then.
+@export var draws_itself := true
 ## Half the width and depth of the soil.
 @export var soil := Vector2(0.75, 0.45)
 ## The outline shines in this colour while the bed still wants seeds.
 @export var rim_color := Color("#ffb45a")
+
+var paint: ShaderMaterial
 
 var _slots: Array[Slot] = []
 var _rim := ShaderMaterial.new()
@@ -35,18 +43,19 @@ class Slot:
 
 func _ready() -> void:
 	add_to_group(&"pour_target")
-	var paint := ToonLook.paint().duplicate() as ShaderMaterial
+	paint = ToonLook.paint().duplicate()
 	_rim.shader = preload("res://shaders/outline.gdshader")
 	_rim.set_shader_parameter(&"line_color", rim_color)
 	_rim.set_shader_parameter(&"thickness", 0.009)
 	paint.next_pass = _rim
-	var visual: Node3D
-	if ResourceLoader.exists(MODEL):
-		visual = (load(MODEL) as PackedScene).instantiate()
-	else:
-		visual = Placeholder.box(Vector3(1.6, 0.33, 1.0), Color(0.42, 0.24, 0.2))
-	add_child(visual)
-	ToonLook.apply(visual, paint)
+	if draws_itself:
+		var visual: Node3D
+		if ResourceLoader.exists(MODEL):
+			visual = (load(MODEL) as PackedScene).instantiate()
+		else:
+			visual = Placeholder.box(Vector3(1.6, 0.33, 1.0), Color(0.42, 0.24, 0.2))
+		add_child(visual)
+		ToonLook.apply(visual, paint)
 	for i in wants.size():
 		var slot := Slot.new()
 		slot.kind = PlantKinds.named(wants[i])
@@ -65,6 +74,8 @@ func is_full() -> bool:
 ## How many more seeds of this kind it wants.
 func accepts(kind: PlantKind) -> int:
 	var sum := 0
+	if not is_open:
+		return sum
 	for slot in _slots:
 		if slot.kind.id == kind.id:
 			sum += seeds_needed - slot.seeds

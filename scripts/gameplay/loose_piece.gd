@@ -36,6 +36,9 @@ var last_velocity := Vector3.ZERO
 var start_velocity := Vector3.ZERO
 var start_spin := Vector3.ZERO
 
+## Draws this piece together with others, or null while it draws itself.
+var batch: PieceBatch
+
 var mesh: ArrayMesh:
 	get: return _visual.mesh
 	set(value): _visual.mesh = value
@@ -77,6 +80,7 @@ func fill(part: PieceManager.Part, of_kind: PlantKind) -> void:
 	collision_layer = 3 if is_big() else 2
 	mass = clampf(data.volume * kind.density, 0.05, 20.0)
 	_visual.transform = Transform3D.IDENTITY
+	show_itself(true)
 	_busy = false
 	set_state(State.FREE)
 
@@ -96,6 +100,14 @@ func has_seed() -> bool:
 
 func show_size(size: float) -> void:
 	_visual.scale = Vector3.ONE * size
+
+
+func show_itself(on: bool) -> void:
+	_visual.visible = on
+
+
+func drawn_at() -> Transform3D:
+	return global_transform * _visual.transform
 
 
 ## HELD: hanging still for a moment. TAKEN: something else is moving it, no physics.

@@ -23,8 +23,9 @@ vec3 cut_face(vec3 mark) {
 void fragment() {
 	bool skin = COLOR.a > 0.25;
 	vec3 c = skin ? COLOR.rgb : cut_face(COLOR.rgb);
-	// Cut faces shine a little so they read as fresh even in shade.
-	vec3 shine = c * (skin ? glow + (2.0 - 2.0 * COLOR.a) * marked_glow : max(glow, 0.12));
+	// Half the light of a cut face is its own, so the purple shade never turns fresh flesh grey.
+	vec3 shine = c * (skin ? glow + (2.0 - 2.0 * COLOR.a) * marked_glow : max(glow, 0.5));
+	c *= skin ? 1.0 : 0.55;
 	if (sleeps >= 0) {
 		sleep(c, shine, (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	}
