@@ -9,5 +9,6 @@
 	"wide": {"cave_floor": 12.0},
 	"tall": {"cave_giant_root": 14.0},
 	"middle": {"cave_root": -1.9, "cave_crystal": 0.61},
+	"soft": ["farm_island"],
 	"wood": ["farm_house", "farm_windmill", "farm_windmill_blades", "farm_tree", "farm_fence", "farm_bed", "cave_root", "cave_giant_root"]
 }

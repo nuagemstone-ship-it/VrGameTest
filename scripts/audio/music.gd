@@ -100,6 +100,7 @@ func _ready() -> void:
 		player.bus = &"Music"
 		add_child(player)
 	_build.volume_db = BUILD_UP_DB
+	add_child(Sfx.new())
 	for part in MusicParts.LOOPS:
 		_now[part] = 0.0
 		_speed[part] = 1.0

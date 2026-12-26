@@ -40,6 +40,8 @@ static func kit(what: String, model: String) -> float:
 
 ## What it sounds and feels like under a hand.
 static func surface(model: String) -> StringName:
+	if (_table().soft as Array).has(model):
+		return &"plant"
 	return &"wood" if (_table().wood as Array).has(model) else &"stone"
 
 
