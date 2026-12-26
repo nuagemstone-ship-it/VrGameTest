@@ -51,6 +51,9 @@ var state := PLAYING
 var waves_done := 0
 var area: StringName = &"farm"
 var is_ready := false
+## Goes off when game time runs ahead of real time, as with --fixed-fps in tests. Sound can not keep up
+## with that, so the clock then counts frames.
+var follows_audio := true
 
 ## Seconds since the drop, as heard right now. See beat_time().
 var _clock := 0.0
@@ -72,6 +75,9 @@ var _latency := 0.0
 var _latency_age := 9.0
 ## Seconds of one block of audio: the longest time seen between two of them.
 var _block := 0.02
+var _real_time := 0
+## Seconds that game time has run ahead of real time.
+var _ahead := 0.0
 var _world: Node
 
 var _groove := AudioStreamPlayer.new()
@@ -185,6 +191,7 @@ func set_area(name_: StringName) -> void:
 # --- The clock ---
 
 func _process(delta: float) -> void:
+	_watch_time(delta)
 	if not is_ready:
 		_clock += delta
 		_get_ready()
@@ -205,9 +212,21 @@ func _process(delta: float) -> void:
 	_mix(delta)
 
 
+func _watch_time(delta: float) -> void:
+	var now := Time.get_ticks_usec()
+	if _real_time > 0:
+		_ahead = maxf(_ahead + delta - (now - _real_time) / 1e6, 0.0)
+		if _ahead > 0.5:
+			follows_audio = false
+	_real_time = now
+
+
 ## Goes along with the frames, and is pulled gently to where the audio really is. Never goes back.
 func _tick(delta: float) -> void:
 	var next := _clock + delta
+	if not follows_audio:
+		_clock = next
+		return
 	var player := _build if _building else _groove
 	var at := player.get_playback_position() + AudioServer.get_time_since_last_mix() - _latency
 	if _building:

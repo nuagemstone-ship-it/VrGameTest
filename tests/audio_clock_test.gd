@@ -10,6 +10,15 @@ var _music: Node
 func _init() -> void:
 	await process_frame
 	_music = root.get_node("Music")
+	for i in 100:
+		await process_frame
+	if not _music.follows_audio:
+		# This one is about real time, so it starts itself again without that.
+		var said := []
+		var code := OS.execute(OS.get_executable_path(), ["--headless", "--xr-mode", "off", "-s", "tests/audio_clock_test.gd"], said, true)
+		print(said[0])
+		quit(code)
+		return
 	var frames := 0
 	while not _music.is_ready:
 		await process_frame
