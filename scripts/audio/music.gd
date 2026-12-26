@@ -20,11 +20,11 @@ const OPEN := 18000.0
 
 ## Loudness of each part in the full mix, in dB. The parts themselves are all made equally loud.
 const MIX: Dictionary[StringName, float] = {
-	&"air": -21.0, &"heart": -7.0, &"drips": -24.0, &"pluck": -13.0, &"echo": -19.0, &"bass": -10.0,
-	&"deep": -9.0, &"kit1": -7.0, &"kit2": -15.0, &"hat": -26.0, &"kit3": -17.0, &"pan": -18.0,
-	&"glass": -18.0, &"voice": -18.0, &"lead": -19.0, &"boom": -5.0,
+	&"air": -18.6, &"heart": -8.1, &"drips": -23.1, &"pluck": -10.8, &"echo": -17.6, &"bass": -12.4,
+	&"deep": -10.2, &"kit1": -5.8, &"kit2": -9.2, &"hat": -20.2, &"kit3": -16.2, &"pan": -10.0,
+	&"glass": -15.8, &"voice": -13.7, &"lead": -20.0, &"boom": -1.3,
 }
-const BUILD_UP_DB := -6.0
+const BUILD_UP_DB := -2.0
 ## What plays after each wave, and the beat of the drop at which it joins.
 const JOINS: Array[Dictionary] = [
 	{&"air": 0},
@@ -92,6 +92,10 @@ func _ready() -> void:
 	AudioServer.set_bus_name(_bus, "Music")
 	AudioServer.add_bus_effect(_bus, _filter)
 	AudioServer.set_bus_effect_enabled(_bus, 0, false)
+	# Only there for the few loudest moments of a drop.
+	var limit := AudioEffectHardLimiter.new()
+	limit.ceiling_db = -1.0
+	AudioServer.add_bus_effect(_bus, limit)
 	for player: AudioStreamPlayer in [_groove, _build]:
 		player.bus = &"Music"
 		add_child(player)
@@ -128,8 +132,7 @@ func hold_back() -> void:
 func set_held_back() -> void:
 	hold_back()
 	_held_since = _clock - FOLD - 3.0
-	for part in _now:
-		_now[part] = _gain(part)
+	_jump()
 
 
 ## The music as it is after this many waves, at once, for loading a save.
@@ -140,8 +143,7 @@ func set_parts_for(waves: int) -> void:
 	_wanted.clear()
 	for part: StringName in JOINS[waves_done]:
 		_wanted[part] = _full(part)
-	for part in _now:
-		_now[part] = _gain(part)
+	_jump()
 
 
 ## Wave 1 to 4. The build-up starts with the next heartbeat; the music lands MusicParts.BUILD_UP later.
@@ -256,10 +258,9 @@ func _land() -> void:
 		if JOINS[_which][part] == 0:
 			_wanted[part] = _full(part)
 	_wanted[&"boom"] = 1.0
-	for part in _now:
-		_now[part] = _gain(part)
+	_jump()
+	for part in _speed:
 		_speed[part] = 1.0
-		_set_volume(part)
 	_groove.play(fposmod(_place_now(_clock), LOOP))
 
 
@@ -275,7 +276,7 @@ func _join_in() -> void:
 			_speed[part] = 20.0
 	var hit := 0.0
 	for start: int in HITS[_which]:
-		if at >= start and at < start + 14:
+		if at >= start and at < start + 15.5:
 			hit = 1.0
 	_wanted[&"boom"] = hit
 	_speed[&"boom"] = 8.0
@@ -374,7 +375,16 @@ func _fade_speed(part: StringName) -> float:
 	return _speed[part] if _speed[part] > 0.0 else 0.67
 
 
+## Every part to where it should be, without a fade.
+func _jump() -> void:
+	for part in _now:
+		_now[part] = _gain(part)
+		_set_volume(part)
+
+
 func _set_volume(part: StringName) -> void:
+	if _stream.stream_count == 0:
+		return
 	var loud: float = _now[part]
 	_stream.set_sync_stream_volume(MusicParts.LOOPS.find(part), linear_to_db(loud) + MIX[part] if loud > 0.001 else -80.0)
 
@@ -418,6 +428,9 @@ func _get_ready() -> void:
 		return
 	WorkerThreadPool.wait_for_group_task_completion(_task)
 	_task = -1
+	for file in DirAccess.get_files_at(CACHE):
+		if not file.begins_with("%d_" % MusicParts.VERSION):
+			DirAccess.remove_absolute(CACHE + "/" + file)
 	_stream.stream_count = MusicParts.LOOPS.size()
 	for i in MusicParts.LOOPS.size():
 		_stream.set_sync_stream(i, _made[i])

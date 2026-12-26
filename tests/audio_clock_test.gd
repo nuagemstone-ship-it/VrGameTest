@@ -28,6 +28,10 @@ func _init() -> void:
 
 	for which: int in [1, 2, 3, 4]:
 		await _one_drop(which)
+	_music.set_parts_for(2)
+	_check("a loaded save plays at once", _playing().has(&"bass") and _playing().has(&"kit2"), str(_playing()))
+	_music.set_held_back()
+	_check("and so does a held back one", _playing() == ([&"air", &"heart", &"pluck", &"echo", &"bass", &"kit1", &"kit2", &"hat", &"pan"] as Array), str(_playing()))
 	quit(1 if _failed else 0)
 
 
@@ -75,7 +79,7 @@ func _heard() -> float:
 
 
 func _playing() -> Array:
-	return MusicParts.LOOPS.filter(func(p: StringName) -> bool: return _music._now[p] > 0.01)
+	return MusicParts.LOOPS.filter(func(p: StringName) -> bool: return _music._stream.get_sync_stream_volume(MusicParts.LOOPS.find(p)) > -60.0)
 
 
 func _gaps() -> Vector2:

@@ -3,7 +3,7 @@ class_name MusicParts
 ## All loops have the same length and start together, so any mix of them fits.
 
 ## Raise this after every change here: finished sounds are kept on disk under this number.
-const VERSION := 1
+const VERSION := 4
 const BEAT := 13230
 const LOOP := BEAT * 16
 const ROOTS: Array[int] = [38, 31, 35, 33]
@@ -91,7 +91,7 @@ static func thump(loud: float) -> PackedFloat32Array:
 			var t := float(i) / Synth.RATE
 			turn += TAU * (50.0 + 22.0 * exp(-t * 40.0)) / Synth.RATE
 			var shape := minf(t / 0.008, 1.0) * exp(-t * 13.0)
-			out[start + i] += (sin(turn) + 0.35 * sin(turn * 2.0) + 0.1 * sin(turn * 3.0)) * shape * beat.y * loud
+			out[start + i] += (sin(turn) + 0.6 * sin(turn * 2.0) + 0.3 * sin(turn * 3.0) + 0.1 * sin(turn * 4.0)) * shape * beat.y * loud
 	Synth.soften(out, 0.0, 0.05)
 	return out
 
@@ -149,9 +149,9 @@ static func _low_note(midi: float, seconds: float, from: float, slide: float, ri
 static func _bass(out: PackedFloat32Array) -> void:
 	for bar in 4:
 		var at := bar * BEAT * 4
-		Synth.add(out, _low_note(ROOTS[bar], 0.78, 1.7, 0.02, 0.45), at)
-		Synth.add(out, _low_note(ROOTS[bar], 0.24, 1.5, 0.015, 0.45), at + BEAT * 3 / 2, 0.75)
-		Synth.add(out, _low_note(ROOTS[bar], 0.34, 1.5, 0.015, 0.45), at + BEAT * 3, 0.85)
+		Synth.add(out, _low_note(ROOTS[bar], 0.78, 1.7, 0.02, 0.95), at)
+		Synth.add(out, _low_note(ROOTS[bar], 0.24, 1.5, 0.015, 0.95), at + BEAT * 3 / 2, 0.75)
+		Synth.add(out, _low_note(ROOTS[bar], 0.34, 1.5, 0.015, 0.95), at + BEAT * 3, 0.85)
 
 
 ## Drop 3: an octave lower, and every bar slides up out of the deep.
@@ -280,6 +280,7 @@ static func _choir(chords: Array, each: int, size: int, is_loop: bool) -> Packed
 static func _voice() -> PackedFloat32Array:
 	var out := _choir([[50, 57, 66], [43, 50, 59], [47, 54, 62], [45, 52, 61]], BEAT * 4, LOOP, true)
 	Synth.room(out, 0.7, 0.86)
+	_duck(out, 0.3)
 	return out
 
 
@@ -304,11 +305,15 @@ static func _lead(out: PackedFloat32Array) -> void:
 	Synth.room(out, 0.45, 0.84)
 
 
-## The landing of a drop: a deep hit and a wide wash. Only played for the first round.
+## The landing of a drop: a deep hit, a wide wash, and a warm chord that opens like light and closes again.
+## Only heard for the first round, and all gone before the second.
 static func _boom(out: PackedFloat32Array) -> void:
-	var hit := _falling(95.0, 36.7, 0.09, 0.75, 3.0)
+	_bloom(out)
+	Synth.level(out, 0.62)
+	_duck(out, 0.35)
+	var hit := _falling(110.0, 36.7, 0.09, 0.7, 3.0)
 	for i in hit.size():
-		hit[i] = tanh(hit[i] * 2.2)
+		hit[i] = tanh(hit[i] * 2.6)
 	var wash := Synth.noise(int(4.0 * Synth.RATE), 51)
 	Synth.low_pass(wash, 3600.0)
 	var loud := 1.0
@@ -316,11 +321,47 @@ static func _boom(out: PackedFloat32Array) -> void:
 		wash[i] *= loud
 		loud *= 0.99995
 	Synth.soften(wash, 0.004, 2.0)
-	Synth.add(out, hit, 0)
-	Synth.add(out, wash, 0, 0.5)
-	Synth.room(out, 0.4, 0.88)
-	# Nothing left of it when the loop comes round.
-	Synth.soften(out, 0.0, 3.0)
+	Synth.add(out, hit, 0, 0.75)
+	Synth.add(out, wash, 0, 0.45)
+	Synth.room(out, 0.35, 0.88)
+	var ending := int(9.2 * Synth.RATE)
+	for i in range(ending - 3 * Synth.RATE, LOOP):
+		out[i] *= maxf(float(ending - i) / (3.0 * Synth.RATE), 0.0)
+
+
+## D, A, F#, A, E and a high A: open, and it fits all four roots.
+static func _bloom(out: PackedFloat32Array) -> void:
+	var size := int(9.2 * Synth.RATE)
+	var chord: Array[Vector2] = [Vector2(38, 0.8), Vector2(50, 1.0), Vector2(57, 1.0), Vector2(66, 0.8), Vector2(69, 0.55), Vector2(76, 0.45), Vector2(81, 0.25)]
+	for note in chord:
+		for d: float in [-0.09, 0.02, 0.1]:
+			var step := Synth.pitch(note.x + d) / Synth.RATE
+			var turn := absf(d) * 5.0
+			for i in size:
+				turn += step
+				if turn >= 1.0:
+					turn -= 1.0
+				out[i] += (turn * 2.0 - 1.0) * note.y
+	# Opens within a second, then closes slowly.
+	var a := 0.0
+	var b := 0.0
+	for i in size:
+		var t := float(i) / Synth.RATE
+		var hz := 260.0 + 3200.0 * (1.0 - exp(-t * 3.0)) * exp(-t * 0.42)
+		var k := 1.0 - exp(-TAU * hz / Synth.RATE)
+		a += (out[i] - a) * k
+		b += (a - b) * k
+		out[i] = b * minf(t / 0.012, 1.0) * exp(-t * 0.22)
+
+
+## Steps back for a moment at every kick, so the low end stays clean and the groove breathes.
+static func _duck(out: PackedFloat32Array, by: float) -> void:
+	for bar in 4:
+		for beat: float in [0.0, 2.5]:
+			var start := int((bar * 4 + beat) * BEAT)
+			for i in int(0.3 * Synth.RATE):
+				var t := float(i) / Synth.RATE
+				out[start + i] *= 1.0 - by * minf(t / 0.01, 1.0) * maxf(1.0 - t / 0.3, 0.0)
 
 
 # --- Build-ups: BUILD_LEAD of silence, then exactly as long as BUILD_UP says, ending in silence ---
@@ -332,7 +373,7 @@ static func make_build_up(which: int) -> PackedFloat32Array:
 		1:
 			Synth.add(out, thump(0.8), 0)
 			Synth.add(out, thump(0.45), BEAT * 2)
-			_put(out, breath_in(1.2, 0.5), 2.4)
+			_put(out, breath_in(1.2, 1.1), 2.4)
 		2:
 			_put(out, _leaning(7.2), 0.0)
 			var time := 0.0
@@ -366,8 +407,9 @@ static func make_build_up(which: int) -> PackedFloat32Array:
 				low[i] *= pow(minf(float(i) / rise, 1.0), 1.5) * clampf(float(rise + 2200 - i) / 2200.0, 0.0, 1.0)
 			Synth.level(low, 0.62)
 			_put(out, low, 0.0)
-			_put(out, breath_in(0.9, 0.16), 3.75)
+			_put(out, breath_in(0.65, 0.2), 3.6)
 	Synth.soften(out, 0.0, 0.02)
+	Synth.level(out, [0.0, 0.7, 0.8, 0.55, 0.6][which])
 	var whole := Synth.silence(int((BUILD_UP[which] + BUILD_LEAD) * Synth.RATE))
 	_put(whole, out, BUILD_LEAD)
 	return whole
