@@ -20,6 +20,16 @@ func hold(body: Node3D, body_rid: RID, at: Transform3D) -> void:
 	_shown_local = _shown_now().affine_inverse() * at
 
 
+## Physics hears about a body that a script moved only after the step. This tells it now, so the first touch
+## of something moving is not one step behind. Returns true if the body was somewhere else.
+static func catch_up(body: Node3D, body_rid: RID) -> bool:
+	if body == null:
+		return false
+	var before: Transform3D = PhysicsServer3D.body_get_state(body_rid, PhysicsServer3D.BODY_STATE_TRANSFORM)
+	body.force_update_transform()
+	return before != PhysicsServer3D.body_get_state(body_rid, PhysicsServer3D.BODY_STATE_TRANSFORM)
+
+
 func is_gone() -> bool:
 	return not is_instance_valid(node) or not node.is_inside_tree()
 
@@ -28,8 +38,7 @@ func is_gone() -> bool:
 func now() -> Transform3D:
 	if is_gone():
 		return _at
-	# If a script moved the body earlier in this step, let physics know now instead of after the step.
-	node.force_update_transform()
+	catch_up(node, rid)
 	var body := _physics_now()
 	return _at if body == _start else body * _physics_local
 

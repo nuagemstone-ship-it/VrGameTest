@@ -9,7 +9,7 @@ const RETURN_SECONDS := 0.15
 
 ## Which holster it lives in. The player has one: &"chest".
 @export var holster: StringName = &"chest"
-## Where the item sits in the hand.
+## Where the item sits in the right hand. The left hand gets the mirror image.
 @export var grip_offset := Transform3D.IDENTITY
 
 ## The hand holding it, or null when it is in the holster.
@@ -78,10 +78,18 @@ func stow() -> void:
 	_on_stowed()
 
 
+## Where the item sits in one hand.
+func grip_in(which: PlayerHand) -> Transform3D:
+	if which.model.side < 0.0:
+		return grip_offset
+	var flip := Basis.from_scale(Vector3(-1.0, 1.0, 1.0))
+	return Transform3D(flip * grip_offset.basis * flip, flip * grip_offset.origin)
+
+
 ## Keeps the item in the hand or in its holster.
 func follow(holster_place: Transform3D, delta: float) -> void:
 	if is_instance_valid(hand):
-		global_transform = hand.global_transform * grip_offset
+		global_transform = hand.global_transform * grip_in(hand)
 		return
 	_return_left = maxf(_return_left - delta, 0.0)
 	var t := _return_left / RETURN_SECONDS

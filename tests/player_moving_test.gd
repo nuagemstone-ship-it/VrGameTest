@@ -17,6 +17,7 @@ func _init() -> void:
 
 	_code_moved_vine()
 	_turning_sail()
+	_first_touch()
 	_vanishing()
 	await _shrinking()
 	await _growing()
@@ -86,6 +87,38 @@ func _turning_sail() -> void:
 	rig.check("letting go flings at the speed at the hand", absf(rig.player.velocity.length() - want) < 0.15, "%.2f m/s, sail %.2f" % [rig.player.velocity.length(), want])
 	rig.finish()
 	sail.free()
+
+
+## Landing, planting and gripping on something that is already on the move, like jumping onto a platform.
+func _first_touch() -> void:
+	print("- first touch of a moving thing")
+	for speed: Vector3 in [Vector3(2.8, 0, 0), Vector3(0, 1.5, 0), Vector3(0, -1.5, 0)]:
+		for way: String in ["landing", "planting", "gripping"]:
+			for rate: float in [72.0, 120.0]:
+				var lift := rig.box(Vector3(20, 0.25, 4), Vector3(0, 1, 0))
+				rig.left = Vector3(-0.2, -0.2, -0.3) if way == "landing" else Vector3(-0.2, -0.6, -0.3)
+				rig.right = Vector3(0.2, -0.2, -0.3)
+				rig.start(Vector3(0, 1.4 if way == "landing" else 1.6, 0), rate)
+				rig.player.left_hand.grip = 1.0 if way == "gripping" else 0.0
+				var fastest := 0.0
+				var last := rig.eyes() - lift.position
+				var on := 0
+				for i in roundi(rate):
+					lift.position += speed / rate
+					rig.tick()
+					# Keeps the squeeze fresh until there is something to hold.
+					if way == "gripping" and rig.player.left_hand.state != PlayerHand.GRIPPING:
+						rig.player.left_hand._squeeze_age = 0.0
+						rig.player.left_hand._squeeze_used = false
+					var now := rig.eyes() - lift.position
+					var touching := rig.player.ground() != null or rig.player.is_supported()
+					on = on + 1 if touching else 0
+					if on > 1:
+						fastest = maxf(fastest, Vector2(now.x - last.x, now.z - last.z).length() * rate)
+					last = now
+				rig.check("%s, moving %s m/s, %.0f Hz: never thrown faster than it moves" % [way, speed, rate], on > 5 and fastest < Vector2(speed.x, speed.z).length() + 0.05, "%.2f m/s" % fastest)
+				rig.finish()
+				lift.free()
 
 
 func _vanishing() -> void:
