@@ -59,14 +59,15 @@ void sleep(inout vec3 color, inout vec3 shine, vec3 at) {
 		if (moving) {
 			level = mix(wake_levels.x, wake_levels.y, smoothstep(-0.5, 0.5, x));
 		}
-		rim = smoothstep(-0.5, 0.5, x) * (1.0 - smoothstep(0.5, 2.0, x)) * wake_color.a;
+		rim = smoothstep(-0.5, 0.5, x) * (1.0 - smoothstep(0.5, 1.5, x)) * wake_color.a;
 	}
 	vec3 full = color;
 	float grey = dot(color, vec3(0.3, 0.55, 0.15));
 	vec3 asleep = mix(vec3(grey), color, 0.25) * vec3(0.16, 0.22, 0.4) * mix(0.35, 1.0, min(level, 1.0));
 	float woken = clamp(level - 1.0, 0.0, 1.0);
-	color = mix(asleep, full, woken);
-	shine = shine * woken + mix(full, wake_color.rgb, 0.6) * rim * 0.6;
+	// The rim takes the place of the lamp light instead of adding to it, so it stays a deep colour and never glares.
+	color = mix(asleep, full, woken) * (1.0 - 0.75 * rim);
+	shine = shine * woken + wake_color.rgb * (0.35 + 0.65 * full) * rim;
 }
 
 /// Light in two flat steps. The shaded side keeps a tinted base, but only for the sun:
