@@ -23,7 +23,8 @@ When the owner corrects something, it goes in the log at the bottom and the rule
 ## Hands and body
 - No visible body for now, only hands.
 - Hands have 3 fingers in total: two fingers and a thumb, set close together. Our own design, not a copy of Gilla's model.
-- Shape follows the owner's reference: forearm and wrist visible, slim palm, two slim fingers in a slight V, thumb out to the side, reddish-brown skin.
+- Shape follows the owner's reference: forearm and wrist visible, slim palm, two short slim fingers in a slight V, thumb out to the side.
+- Colour: orange left hand, blue right hand. Not brown or skin-coloured.
 - Each hand is one connected mesh bent by a skeleton. Fingers never look like separate pieces stuck on.
 
 ## Farming
@@ -62,3 +63,4 @@ When the owner corrects something, it goes in the log at the bottom and the rule
 - 2026-12-26: hands must be one connected mesh with skeleton animation, not separate finger shapes.
 - 2026-12-26: hand shape should look like the Gilla screenshot (forearm, slim fingers, brown skin).
 - 2026-12-26: owner is away from home, so make the full game before asking for a headset test, and make no small releases.
+- 2026-12-26: brown hands were ugly; back to the original orange and blue, with smaller fingers.
