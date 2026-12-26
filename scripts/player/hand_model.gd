@@ -18,6 +18,8 @@ const FINGERS: Array[String] = ["FingerA", "FingerB"]
 @export var color := Color(1.0, 0.55, 0.2)
 ## Colour of the light in the shade. Above 1 is brighter than white, so shaded orange turns red-orange, not brown.
 @export var shade := Color(1.2, 0.55, 0.0)
+## Colour the hand always has, so it never goes brown or black in a dark cave.
+@export var fill := Color(0.75, 0.2, 0.03)
 ## 1 for the left hand, -1 for the right: which side the thumb is on.
 @export var side := 1.0
 
@@ -39,6 +41,7 @@ func _ready() -> void:
 	skin.shader = TOON
 	skin.set_shader_parameter("albedo", color)
 	skin.set_shader_parameter("shade_tint", shade)
+	skin.set_shader_parameter("fill", fill)
 	skin.next_pass = line
 	var reach_z := 0.0
 	for mesh: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
