@@ -22,6 +22,7 @@ func was_cut(job: PieceManager.Job, _velocity: Vector3, swing: int, _knife: Knif
 	melon.swing = swing
 	ride = FloatingMelon.new()
 	ride.float_off(melon, not plant.in_bed)
+	melon.feel_exact()
 	_pass_hands(plant, melon)
 
 

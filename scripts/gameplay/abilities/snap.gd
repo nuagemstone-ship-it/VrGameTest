@@ -53,7 +53,7 @@ func _ready() -> void:
 	round.cap_bottom = false
 	_stem.tube.mesh = round
 	var paint: ShaderMaterial = ToonLook.paint().duplicate()
-	paint.set_shader_parameter(&"albedo", plant.kind.seed_color)
+	paint.set_shader_parameter(&"albedo", _root_color())
 	paint.set_shader_parameter(&"sleeps", plant.kind.sleeps)
 	_stem.tube.material_override = paint
 	_stem.solid.shape = CapsuleShape3D.new()
@@ -62,6 +62,16 @@ func _ready() -> void:
 	_stem.add_child(_stem.solid)
 	add_child(_stem)
 	_place(0.0)
+
+
+## The stem goes on in the colour the model has where it hangs.
+func _root_color() -> Color:
+	var data := plant.kind.data
+	var best := 0
+	for i in data.positions.size():
+		if data.colors[i].a > 0.5 and data.positions[i].length() < data.positions[best].length():
+			best = i
+	return Color(data.colors[best], 1.0)
 
 
 func fell_asleep() -> void:

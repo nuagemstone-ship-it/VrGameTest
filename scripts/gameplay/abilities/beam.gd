@@ -30,6 +30,16 @@ var _angle := 0.0
 func fall(trunk: LoosePiece, center: Vector3, way: Vector3, foot: float, stump: Plant, may_turn: bool) -> void:
 	_upright = trunk.global_transform
 	start(trunk)
+	# It hardly moves in the first moments, so the heavy parts wait for frames of their own.
+	var pieces := PieceManager.of(trunk)
+	pieces.do_later(_plan.bind(center, way, foot, stump, may_turn))
+	pieces.do_later(trunk.feel_exact)
+
+
+func _plan(center: Vector3, way: Vector3, foot: float, stump: Plant, may_turn: bool) -> void:
+	if piece == null or not is_instance_valid(stump):
+		return
+	var trunk := piece
 	var ask := _upper_part()
 	ask.exclude = [stump.get_rid(), trunk.get_rid()] + _around(ask, stump)
 	for turn: float in TURNS if may_turn else [0.0]:
@@ -105,7 +115,7 @@ func _find_rest(ask: PhysicsShapeQueryParameters3D) -> float:
 
 
 func _physics_process(delta: float) -> void:
-	if piece == null or has_landed and _time > SECONDS + 0.6:
+	if piece == null or rest_angle == 0.0 or has_landed and _time > SECONDS + 0.6:
 		return
 	_time += delta
 	var t := _time / SECONDS

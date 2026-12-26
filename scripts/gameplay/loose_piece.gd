@@ -54,6 +54,7 @@ var _hull := ConvexPolygonShape3D.new()
 ## Every hollow of the shape. Bodies that fall can not have it.
 var _exact := ConcavePolygonShape3D.new()
 var _has_exact := false
+var _faces: PackedVector3Array
 var _busy := false
 
 
@@ -78,9 +79,8 @@ func fill(part: PieceManager.Part, of_kind: PlantKind, shifted := Vector3.ZERO) 
 	data = part.data
 	mesh = part.mesh
 	_hull.points = part.hull
-	_has_exact = not part.faces.is_empty()
-	if _has_exact:
-		_exact.set_faces(part.faces)
+	_faces = part.faces
+	_has_exact = false
 	_collision.position = shift
 	var box := part.hull
 	var low := box[0]
@@ -95,6 +95,8 @@ func fill(part: PieceManager.Part, of_kind: PlantKind, shifted := Vector3.ZERO) 
 	show_itself(true)
 	_busy = false
 	set_state(state if mover != null else State.FREE)
+	if state == State.PLACED:
+		feel_exact()
 
 
 ## Nothing is cutting or moving it.
@@ -132,6 +134,15 @@ func set_state(to: State) -> void:
 	_collision.shape = _exact if to == State.PLACED and _has_exact else _hull
 	freeze = to != State.FREE
 	_collision.disabled = to == State.TAKEN
+
+
+## Solid down to every hollow, while it is PLACED. Costs about as much as a cut.
+func feel_exact() -> void:
+	if state != State.PLACED or _has_exact or _faces.is_empty():
+		return
+	_exact.set_faces(_faces)
+	_has_exact = true
+	_collision.shape = _exact
 
 
 func let_go() -> void:

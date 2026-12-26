@@ -28,6 +28,7 @@ func _init() -> void:
 	await _tower()
 	await _blade_light()
 	await _in_beds()
+	await _in_the_breath()
 	ground.free()
 	quit(1 if rig.failed else 0)
 
@@ -444,4 +445,26 @@ func _in_beds() -> void:
 	var spiral := _plant(&"crop_spiral", Vector3.ZERO, 1.05, Basis.IDENTITY, true)
 	var vine := _plant(&"crop_vine", Vector3(3, 2.5, 0), 1.05, Basis.IDENTITY, true)
 	rig.check("a spiral in a bed bounces, a vine only stands", spiral.ability is Bounce and vine.ability == null)
+	await _clear()
+
+
+func _in_the_breath() -> void:
+	print("- pieces in the warm air")
+	var breath := Breath.new()
+	root.add_child(breath)
+	things.append(breath)
+	breath.set_reach(-60.0)
+	breath.set_awake(true)
+	await _frames(120)
+	var drops: Array[float] = []
+	for x: float in [0.0, 8.0]:
+		# High up over the open hole would need the cave, so this looks just below the ground's own place.
+		var cap := _plant(&"mushroom_cap", Vector3(x, 0.9, 0), 1.0)
+		await _frames(2)
+		await _cut(cap, Vector3.UP, Vector3(x, 1.2, 0), Vector3(1.5, 0, 0))
+		var piece := PieceManager.of(root).pieces[-1]
+		var from := piece.global_position.y
+		await _frames(90)
+		drops.append(from - piece.global_position.y)
+	rig.check("in it they hang, outside they fall", drops[0] < 0.15 and drops[1] > 0.6, "%.2f and %.2f m down in 1.25 s" % drops)
 	await _clear()
