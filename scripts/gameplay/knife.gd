@@ -24,7 +24,7 @@ const LIGHT_POWER := 1.4
 ## How near the handle a hand must be to pull it out of a mushroom, and how deep it stands in it.
 const PULL_REACH := 0.25
 const HANDLE := Vector3(0.0, 0.0, 0.04)
-const DEEP := 0.13
+const DEEP := 0.075
 
 ## Leave empty for the game's knife.
 @export var model: PackedScene
@@ -122,6 +122,7 @@ func set_free() -> void:
 		return
 	_host = null
 	_coat.visible = false
+	_lamp.visible = false
 	set_physics_process(false)
 	_join()
 
@@ -177,8 +178,11 @@ func _process(delta: float) -> void:
 		# The brightest thing in view, breathing slowly.
 		_shimmer = maxf(_shimmer - delta * 0.7, 0.0)
 		_coat_paint.albedo_color = Color("#fff6d8")
-		_coat.transparency = 1.0 - clampf(0.45 + 0.25 * sin(Time.get_ticks_msec() * 0.0025) + _shimmer, 0.0, 1.0)
+		_coat.transparency = 1.0 - clampf(0.7 + 0.3 * sin(Time.get_ticks_msec() * 0.0025) + _shimmer, 0.0, 1.0)
 		_coat.visible = true
+		_lamp.light_color = Color("#fff1c4")
+		_lamp.light_energy = 1.0 - _coat.transparency + _shimmer
+		_lamp.visible = true
 		return
 	if not is_lit():
 		return

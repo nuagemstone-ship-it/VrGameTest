@@ -38,6 +38,7 @@ class Moth:
 	var body := Node3D.new()
 	var wings: Array[MeshInstance3D] = []
 	var paint := StandardMaterial3D.new()
+	var body_paint := StandardMaterial3D.new()
 	var place: Vector3
 	var is_found := false
 	## Seconds since it woke, or -1.
@@ -89,6 +90,8 @@ func restore(saved: Array, night: bool) -> void:
 func _make_moth(at: Vector3) -> Moth:
 	var moth := Moth.new()
 	moth.place = at
+	moth.body_paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	moth.body_paint.albedo_color = Color("#c8642c")
 	moth.paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	moth.paint.disable_fog = true
 	moth.paint.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -107,7 +110,7 @@ func _make_moth(at: Vector3) -> Moth:
 		moth.wings.append(wing)
 		moth.body.add_child(wing)
 	for part: MeshInstance3D in [middle, moth.wings[0], moth.wings[1]]:
-		part.material_override = moth.paint
+		part.material_override = moth.paint if part != middle else moth.body_paint
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(moth.body)
 	moth.body.position = at

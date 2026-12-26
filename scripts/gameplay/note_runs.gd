@@ -46,8 +46,8 @@ func _init(world: World) -> void:
 
 func _ready() -> void:
 	var ball := SphereMesh.new()
-	ball.radius = 0.09
-	ball.height = 0.18
+	ball.radius = 0.12
+	ball.height = 0.24
 	ball.radial_segments = 16
 	ball.rings = 8
 	for i in RUNS.size():

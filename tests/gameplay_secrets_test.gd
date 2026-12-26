@@ -153,6 +153,10 @@ func _moths() -> void:
 	rig.check("seven buds are lit", lit == 7)
 	var sky: FarmSky = root.find_children("*", "FarmSky", true, false)[0]
 	var tree := world.item(Moths.TREE)
+	rig.check("the tree is solid from the start", not ((tree.get_child(0) as CollisionShape3D).shape as ConcavePolygonShape3D).get_faces().is_empty())
+	# Changing the farm gives the trees their shape again.
+	sky.set_stage(FarmSky.BED_1, 0.1)
+	await _frames(20)
 	for on: bool in [true, false]:
 		# The trunk leans, so look for it.
 		var hit := {}
