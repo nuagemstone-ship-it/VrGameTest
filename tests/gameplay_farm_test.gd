@@ -143,7 +143,7 @@ func _cut_and_regrow() -> void:
 func _seeds_per_plant() -> void:
 	_collect_on(true)
 	for want: Array in [[4, 4], [9, 6]]:
-		_harvest.set_counts({}, {})
+		_harvest.set_counts({})
 		var plant := _plant(Vector3.ZERO, 1.3)
 		plant.kind.regrow_seconds = 20.0
 		plant.cut(Plane(Vector3.UP, 0.2), Vector3(3, 0, 0), 0)
@@ -165,7 +165,7 @@ func _seeds_per_plant() -> void:
 			await _wait(1.8)
 			_check("the stump gives nothing more until it has grown back", _pieces.pieces.is_empty() and _harvest.total() == 6)
 		plant.free()
-	_harvest.set_counts({}, {})
+	_harvest.set_counts({})
 
 
 func _collecting() -> void:
@@ -201,7 +201,7 @@ func _collecting() -> void:
 	await _wait(0.6)
 	_check("and still arrives", _pieces.pieces.is_empty() and _harvest.total() == 3)
 	_player.position.y = 0.0
-	_harvest.set_counts({}, {})
+	_harvest.set_counts({})
 
 
 func _big_pieces() -> void:
@@ -219,7 +219,7 @@ func _big_pieces() -> void:
 	_check("cut smaller, %d of %d fly and the rest stay" % [small, small + left], _pieces.pieces.size() == left)
 	plant.free()
 	_clear()
-	_harvest.set_counts({}, {})
+	_harvest.set_counts({})
 
 
 func _pouring() -> void:
@@ -235,8 +235,7 @@ func _pouring() -> void:
 	bed.position = Vector3(3, 0, 0)
 	bed.scale = Vector3.ONE * 1.5
 	_harvest._home = _player.left_hand
-	_harvest.set_counts({"mushroom_cap": 23, "crop_glowbulb": 9, "crop_melon": 5},
-			{&"mushroom_cap": cap, &"crop_glowbulb": bulb, &"crop_melon": melon})
+	_harvest.set_counts({"mushroom_cap": 23, "crop_glowbulb": 9, "crop_melon": 5})
 	_check("the ring closes for caps, not for bulbs or melons", closed[0] == 1 and _harvest._ringed[&"mushroom_cap"] and not _harvest._ringed[&"crop_glowbulb"])
 	_check("at most 12 seeds of a kind are shown", _shown() == 12 + 9 + 5)
 	var filled: Array[int] = []
@@ -258,7 +257,7 @@ func _pouring() -> void:
 	await _wait(3.0)
 	_check("caps fill spot 1, then 2. The rest and the melons stay on the wrist", filled == ([0, 1] as Array[int])
 			and _harvest.counts == {&"mushroom_cap": 3, &"crop_melon": 5} and bed.get_seeds() == ([10, 10, 9] as Array[int]) and full[0] == 0)
-	_harvest.set_counts({"crop_glowbulb": 4}, {&"crop_glowbulb": bulb})
+	_harvest.set_counts({"crop_glowbulb": 4})
 	await _wait(0.8)
 	_check("the 10th seed completes the last spot and the bed", filled.size() == 3 and full[0] == 1 and bed.is_full() and _harvest.total() == 3)
 	_player.position = Vector3(3, 0, 5)
@@ -270,7 +269,7 @@ func _pouring() -> void:
 	_check("a bed loads from a save", bed.get_seeds() == ([10, 4, 0] as Array[int]) and bed.plants().size() == 1 and not bed.plants()[0].is_growing()
 			and bed.accepts(cap) == 6 and bed.accepts(bulb) == 10 and bed.accepts(melon) == 0)
 	bed.free()
-	_harvest.set_counts({}, {})
+	_harvest.set_counts({})
 	_player.position = Vector3(0, 0, 5)
 
 

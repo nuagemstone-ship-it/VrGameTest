@@ -28,6 +28,7 @@ var last_cost := 0
 
 var _spare: Array[LoosePiece] = []
 var _jobs: Array[Job] = []
+var _later: Array[Callable] = []
 var _juice: Array[CPUParticles3D] = []
 var _next_juice := 0
 var _slashes: Array[MeshInstance3D] = []
@@ -122,10 +123,19 @@ func slice(job: Job) -> void:
 	_jobs.append(job)
 
 
+## Runs something heavy in a following frame of its own.
+func do_later(work: Callable) -> void:
+	_later.append(work)
+
+
 func _process(_delta: float) -> void:
-	if _jobs.is_empty():
-		return
 	var start := Time.get_ticks_usec()
+	if not _later.is_empty():
+		var work: Callable = _later.pop_front()
+		if work.is_valid():
+			work.call()
+			last_cost = Time.get_ticks_usec() - start
+			return
 	for job: Job in _jobs.duplicate():
 		if not WorkerThreadPool.is_task_completed(job.task):
 			continue

@@ -3,6 +3,12 @@ extends Node3D
 ## a hand would, so it can be watched and photographed without a headset. It stands in for the
 ## player: `head`, `left_hand` and `right_hand` are what the farming systems look for.
 
+## A hand with no controller behind it.
+class StillHand extends PlayerHand:
+	func pulse(_strength: float, _seconds: float) -> void:
+		pass
+
+
 @export var row: Array[StringName] = [&"mushroom_cap", &"crop_melon", &"crop_glowbulb"]
 @export var regrow_seconds := 8.0
 
@@ -11,8 +17,8 @@ extends Node3D
 @onready var bed: Bed = $Bed
 
 @onready var head: Node3D = $Camera
-var left_hand := PlayerHand.new()
-var right_hand := PlayerHand.new()
+var left_hand := StillHand.new()
+var right_hand := StillHand.new()
 var plants: Array[Plant] = []
 
 

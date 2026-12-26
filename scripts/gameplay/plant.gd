@@ -121,10 +121,8 @@ func _on_sliced(job: PieceManager.Job, velocity: Vector3, swing: int, knife: Kni
 		if part.data.root >= 0:
 			stump = part.data
 			_visual.mesh = part.mesh
-			if _own_shape == null:
-				_own_shape = ConcavePolygonShape3D.new()
-			_own_shape.set_faces(part.faces)
-			_collision.shape = _own_shape
+			# The new collider costs as much as the rest together, so it waits for the next frame.
+			PieceManager.of(self).do_later(_shape_stump.bind(part))
 		else:
 			loose.append(part)
 	var pieces := PieceManager.of(self)
@@ -137,6 +135,16 @@ func _on_sliced(job: PieceManager.Job, velocity: Vector3, swing: int, knife: Kni
 	_early = 0.15
 	_start_growing(kind.regrow_seconds)
 	harvested.emit(kind)
+
+
+func _shape_stump(part: PieceManager.Part) -> void:
+	if stump != part.data:
+		return
+	if _own_shape == null:
+		_own_shape = ConcavePolygonShape3D.new()
+	_own_shape.set_faces(part.faces)
+	if _collision.shape != _own_shape:
+		_collision.shape = _own_shape
 
 
 ## A half-grown top comes off whole when the stump below is cut.

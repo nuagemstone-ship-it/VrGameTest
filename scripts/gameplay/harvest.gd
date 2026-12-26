@@ -103,13 +103,14 @@ func total() -> int:
 	return sum
 
 
-## Restores what was carried. `kinds` maps ids to plant kinds.
-func set_counts(saved: Dictionary, kinds: Dictionary[StringName, PlantKind]) -> void:
+## Restores what was carried from a save: seeds by plant name.
+func set_counts(saved: Dictionary) -> void:
 	counts.clear()
-	for id: String in saved:
-		if kinds.has(StringName(id)) and int(saved[id]) > 0:
-			counts[StringName(id)] = int(saved[id])
-			_kinds[StringName(id)] = kinds[StringName(id)]
+	for name: String in saved:
+		var id := StringName(name)
+		if PlantKinds.TABLE.has(id) and int(saved[name]) > 0:
+			counts[id] = int(saved[name])
+			_kinds[id] = PlantKinds.named(id)
 	_check_rings()
 
 

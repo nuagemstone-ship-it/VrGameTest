@@ -38,7 +38,7 @@ func _ready() -> void:
 	var paint := ToonLook.paint().duplicate() as ShaderMaterial
 	_rim.shader = preload("res://shaders/outline.gdshader")
 	_rim.set_shader_parameter(&"line_color", rim_color)
-	_rim.set_shader_parameter(&"thickness", 0.008)
+	_rim.set_shader_parameter(&"thickness", 0.009)
 	paint.next_pass = _rim
 	var visual: Node3D
 	if ResourceLoader.exists(MODEL):
@@ -131,7 +131,7 @@ func _show_seedling(slot: Slot) -> void:
 
 func _show_rim() -> void:
 	_rim.set_shader_parameter(&"line_color", Color(0.06, 0.04, 0.1) if is_full() else rim_color)
-	_rim.set_shader_parameter(&"thickness", 0.0025 if is_full() else 0.008)
+	_rim.set_shader_parameter(&"thickness", 0.0035 if is_full() else 0.009)
 
 
 func _plant(slot: Slot) -> Plant:
