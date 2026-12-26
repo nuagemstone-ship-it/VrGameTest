@@ -1,7 +1,15 @@
 class_name World
 extends Node3D
 ## The whole place: farm, three cave layers and the root chamber, built from the layout tables.
-## Building happens on threads. Wait for `built`, or ask `is_built`.
+## Building takes about a second, without stalling the headset. Wait for `built`, or ask `is_built`.
+##
+## How it is built, so that it can never lock up:
+##  1. The files are loaded in the background, asked after once a frame.
+##  2. The main thread reads them, a few milliseconds a frame. Only it may ask the renderer for the points
+##     of a mesh: a thread that asks has to wait for the main thread.
+##  3. Threads put the areas together from what is finished then. They load nothing, wait for nothing and
+##     share nothing that still changes, so there are no locks.
+##  4. Finished areas are added on the main thread.
 
 signal built
 signal area_built(area: StringName)
@@ -14,6 +22,7 @@ const LAYERS: Dictionary[StringName, int] = {&"farm": 0, &"layer1": 1, &"layer2"
 const ASLEEP_LIGHT := Color("#5a6b8c")
 const ASLEEP_ENERGY := 0.2
 const MOST_LIGHTS := 4
+const BUD := "cave_crown_bud"
 ## The stepping ledges inside the farm's hole still belong to the farm.
 const FARM_ENDS := -1.5
 
@@ -25,6 +34,11 @@ const COARSE_SOON := 0.05
 const BIG := 5000
 ## Areas further away than this are drawn without outlines, metres up or down.
 const LINES_REACH := 9.0
+const TOON := preload("res://shaders/toon.gdshader")
+const FARM_PAINT := preload("res://scenes/world/farm.gdshader")
+const LINE := preload("res://shaders/outline.gdshader")
+## Milliseconds of a frame that reading may take.
+const READ_TIME := 4.0
 ## From deeper than this the hole shows only sky, petals and the island itself.
 const FARM_SEEN := -12.0
 
@@ -44,6 +58,10 @@ var sails: Sails
 var _areas: Dictionary[StringName, Area] = {}
 var _items: Dictionary[StringName, Node3D] = {}
 var _tasks: Array[int] = []
+var _files: Array[String] = []
+var _leaving := false
+## One place for each area, filled by its thread.
+var _made: Array[Area] = []
 var _held: Node
 var _tree_faces := PackedVector3Array()
 var _look_again := 0.0
@@ -68,6 +86,8 @@ class Area:
 	## Sails and trees: drawn by themselves, outside of `things`.
 	var lonely: Array[Node3D] = []
 	var awake := 0.0
+	## Parent and child: what still has to go into the scene.
+	var waiting: Array[Array] = []
 	var _solids: Dictionary[String, ConcavePolygonShape3D] = {}
 	var _heaps: Dictionary[String, Heap] = {}
 
@@ -90,22 +110,102 @@ func _ready() -> void:
 		gates.append(null)
 	if place_player:
 		_hold_player.call_deferred()
-	var models := {}
-	for name in AREAS:
-		for row in Layout.items(name):
-			if WorldPlants.is_plant(row.model):
-				models[row.model] = true
-	for model: String in models:
-		WorldPlants.prepare(model)
-		await get_tree().process_frame
-	for name in AREAS:
-		_tasks.append(WorkerThreadPool.add_task(_build.bind(name), false, "build " + name))
+	_start_building()
 
 
-func _exit_tree() -> void:
+func _start_building() -> void:
+	Layout.read_all()
+	var jobs := _reading()
+	var kept := await _load_files()
+	if _leaving:
+		return
+	var since := Time.get_ticks_usec()
+	for job in jobs:
+		job.call()
+		if Time.get_ticks_usec() - since > READ_TIME * 1000.0:
+			await get_tree().process_frame
+			if _leaving:
+				return
+			since = Time.get_ticks_usec()
+	kept.clear()
+	_made.resize(AREAS.size())
+	for i in AREAS.size():
+		_tasks.append(WorkerThreadPool.add_task(_build.bind(i), false, "build " + AREAS[i]))
+	for i in AREAS.size():
+		while not WorkerThreadPool.is_task_completed(_tasks[i]):
+			await get_tree().process_frame
+			if _leaving:
+				return
+		await _add(_made[i])
+		if _leaving:
+			return
+		_welcome(_made[i])
 	for task in _tasks:
 		WorkerThreadPool.wait_for_task_completion(task)
 	_tasks.clear()
+	_made.clear()
+	WorldModels.forget()
+	is_built = true
+	built.emit()
+
+
+## Everything the threads will need, as small jobs for the main thread.
+func _reading() -> Array[Callable]:
+	var out: Array[Callable] = []
+	var known := {}
+	for name in AREAS:
+		var models: Array[String] = []
+		for row in Layout.items(name):
+			if row.model != "player" and not row.model.begins_with("glow sphere"):
+				models.append(row.model)
+		for small in Layout.dressing(name):
+			models.append(small.model)
+		if name == &"root":
+			models.append(BUD)
+		for model in models:
+			if not known.has(name + model):
+				known[name + model] = true
+				_files.append(WorldModels.path_of(model, name))
+				out.append(WorldModels.open.bind(model, name))
+	for name in AREAS:
+		for row in Layout.items(name):
+			if WorldPlants.is_plant(row.model):
+				out.append(WorldPlants.open.bind(row.model, name, LAYERS[name], row.copies))
+	return out
+
+
+## Loads the files in the background. Returns them, so they stay loaded as long as the caller keeps them.
+func _load_files() -> Array[Resource]:
+	var out: Array[Resource] = []
+	for path in _files:
+		if path != "":
+			ResourceLoader.load_threaded_request(path)
+	for path in _files:
+		if path == "":
+			continue
+		while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			await get_tree().process_frame
+			if _leaving:
+				return out
+		out.append(ResourceLoader.load_threaded_get(path))
+	_files.clear()
+	return out
+
+
+func _exit_tree() -> void:
+	# The threads never wait for this one, so this is over after the row they are at.
+	_leaving = true
+	for task in _tasks:
+		WorkerThreadPool.wait_for_task_completion(task)
+	_tasks.clear()
+	for area in _made:
+		if area != null:
+			for pair in area.waiting:
+				(pair[1] as Node).free()
+			area.waiting.clear()
+			if area.root.get_parent() == null:
+				area.root.free()
+	_made.clear()
 
 
 ## Finds anything in the layout by its id: M7, BED3, C1, HEART2, START.
@@ -224,8 +324,10 @@ func _draw_lines(area: Area, on: bool) -> void:
 # --- Building ---
 
 ## Runs on a thread. Nothing here may touch the scene tree.
-func _build(name: StringName) -> void:
+func _build(i: int) -> void:
+	var name := AREAS[i]
 	var area := Area.new()
+	_made[i] = area
 	area.name = name
 	area.root.name = String(name).to_pascal_case()
 	area.things.name = "Things"
@@ -234,10 +336,12 @@ func _build(name: StringName) -> void:
 	area.root.add_child(area.things)
 	area.paint = _make_paint(name)
 	area.lines = ShaderMaterial.new()
-	area.lines.shader = load("res://shaders/outline.gdshader")
+	area.lines.shader = LINE
 	area.paint.next_pass = area.lines
 	area.plain = _make_paint(name)
 	for row in Layout.items(name):
+		if _leaving:
+			break
 		_make(area, row)
 	_finish_crowds(area)
 	for small in Layout.dressing(name):
@@ -255,10 +359,29 @@ func _build(name: StringName) -> void:
 		light.light_specular = 0.0
 		area.lights.append(light)
 		area.root.add_child(light)
-	_add.call_deferred(area)
+	# What is left goes into the scene bit by bit, because each solid shape takes the main thread a moment.
+	for parent: Node3D in [area.root, area.things]:
+		for child in parent.get_children():
+			if child != area.scenery and child != area.things:
+				parent.remove_child(child)
+				area.waiting.append([parent, child])
 
 
+## Puts a finished area into the scene, a few milliseconds a frame.
 func _add(area: Area) -> void:
+	var since := Time.get_ticks_usec()
+	add_child(area.root)
+	while not area.waiting.is_empty():
+		var pair: Array = area.waiting.pop_front()
+		(pair[0] as Node).add_child(pair[1])
+		if Time.get_ticks_usec() - since > READ_TIME * 1000.0:
+			await get_tree().process_frame
+			if _leaving:
+				return
+			since = Time.get_ticks_usec()
+
+
+func _welcome(area: Area) -> void:
 	_areas[area.name] = area
 	_items.merge(area.items)
 	if area.gate != null:
@@ -271,19 +394,11 @@ func _add(area: Area) -> void:
 			light_steps.append(node)
 		elif node.has_meta(&"tree"):
 			trees.append(node)
-	add_child(area.root)
 	set_awake(area.name, 0.0)
 	area_built.emit(area.name)
 	if area.name == &"farm":
 		_tree_faces = WorldModels.find("farm_tree", &"farm").faces
 		_free_player()
-	if _areas.size() == AREAS.size():
-		is_built = true
-		for task in _tasks:
-			WorkerThreadPool.wait_for_task_completion(task)
-		_tasks.clear()
-		WorldModels.forget()
-		built.emit()
 
 
 func _make(area: Area, row: Layout.Item) -> void:
@@ -433,23 +548,8 @@ func _slider(area: Area, row: Layout.Item) -> Slider3D:
 	return slider
 
 
-func _plant(area: Area, row: Layout.Item) -> Node3D:
-	var plant := WorldPlants.make(row.model, area.name, LAYERS[area.name], row.copies)
-	if plant == null:
-		plant = StaticBody3D.new()
-		plant.collision_layer = 1 | 16
-		plant.collision_mask = 0
-		for i in row.copies:
-			var model := WorldModels.find(row.model, area.name)
-			var visual := MeshInstance3D.new()
-			visual.mesh = model.mesh
-			visual.material_override = area.paint
-			visual.position.y = model.mesh.get_aabb().position.y * i
-			plant.add_child(visual)
-			var solid := CollisionShape3D.new()
-			solid.shape = _solid(area, row.model, Transform3D.IDENTITY)
-			solid.position = visual.position
-			plant.add_child(solid)
+static func _plant(area: Area, row: Layout.Item) -> Plant:
+	var plant := WorldPlants.make(row.model, area.name, row.copies)
 	plant.set_meta(&"layout_note", row.note)
 	return plant
 
@@ -461,16 +561,13 @@ func _crown(area: Area, row: Layout.Item) -> Mover:
 	var open: MeshInstance3D = crown.get_node("Visual")
 	open.name = "Open"
 	open.visible = false
-	if WorldModels.path_of("cave_crown_bud", area.name) != "":
-		var bud := MeshInstance3D.new()
-		bud.name = "Bud"
-		bud.mesh = WorldModels.find("cave_crown_bud", area.name).mesh
-		bud.material_override = area.paint
-		crown.add_child(bud)
-		(crown.get_child(0) as CollisionShape3D).shape = _solid(area, "cave_crown_bud", Transform3D.IDENTITY)
-		crown.set_meta(&"open_shape", _solid(area, row.model, _pose(area, row)))
-	else:
-		open.visible = true
+	var bud := MeshInstance3D.new()
+	bud.name = "Bud"
+	bud.mesh = WorldModels.find(BUD, area.name).mesh
+	bud.material_override = area.paint
+	crown.add_child(bud)
+	(crown.get_child(0) as CollisionShape3D).shape = _solid(area, BUD, Transform3D.IDENTITY)
+	crown.set_meta(&"open_shape", _solid(area, row.model, _pose(area, row)))
 	return crown
 
 
@@ -585,9 +682,7 @@ static func _merge(area: Area) -> void:
 
 func _make_paint(area: StringName) -> ShaderMaterial:
 	var out := ShaderMaterial.new()
-	# The farm shader builds on the shared toon file. Without it, plain toon does.
-	var farm := area == &"farm" and ResourceLoader.exists("res://shaders/toon.gdshaderinc")
-	out.shader = load("res://scenes/world/farm.gdshader" if farm else "res://shaders/toon.gdshader")
+	out.shader = FARM_PAINT if area == &"farm" else TOON
 	out.set_shader_parameter(&"sleeps", LAYERS[area])
 	return out
 
