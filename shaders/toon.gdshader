@@ -13,7 +13,7 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 c = albedo;
+	vec3 c = albedo * COLOR.rgb;
 	if (grid > 0.0) {
 		// One-metre checks, so movement and scale are easy to read.
 		vec3 p = floor((world_pos - world_normal * 0.01) / grid);

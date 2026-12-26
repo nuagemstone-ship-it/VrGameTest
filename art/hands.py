@@ -1,4 +1,4 @@
-"""Builds the player's hands: two fingers and a thumb, set close together.
+"""Builds the player's hands: forearm, slim palm, two fingers in a slight V and a thumb out to the side.
 
 Run: python3 art/hands.py
 Each hand is ONE closed mesh bent by a skeleton, so there are no seams.
@@ -13,13 +13,13 @@ OUT = os.path.join(os.path.dirname(__file__), "..", "assets", "models")
 
 # name, parent, start, end (left hand, metres)
 BONES = [
-    ("Palm", None, (0, -0.060, 0), (0, 0.020, 0)),
-    ("FingerA1", "Palm", (0.0195, 0.024, 0.001), (0.0195, 0.064, 0.003)),
-    ("FingerA2", "FingerA1", (0.0195, 0.064, 0.003), (0.0195, 0.103, -0.003)),
-    ("FingerB1", "Palm", (-0.0195, 0.024, 0.001), (-0.0195, 0.061, 0.003)),
-    ("FingerB2", "FingerB1", (-0.0195, 0.061, 0.003), (-0.0195, 0.097, -0.003)),
-    ("Thumb1", "Palm", (0.020, -0.022, -0.004), (0.047, 0.006, -0.008)),
-    ("Thumb2", "Thumb1", (0.047, 0.006, -0.008), (0.054, 0.036, -0.011)),
+    ("Palm", None, (0, -0.230, 0), (0, 0.018, 0)),
+    ("FingerA1", "Palm", (0.0165, 0.022, 0.002), (0.0245, 0.062, 0.006)),
+    ("FingerA2", "FingerA1", (0.0245, 0.062, 0.006), (0.0315, 0.106, 0.000)),
+    ("FingerB1", "Palm", (-0.0165, 0.022, 0.002), (-0.0225, 0.062, 0.006)),
+    ("FingerB2", "FingerB1", (-0.0225, 0.062, 0.006), (-0.0265, 0.110, 0.000)),
+    ("Thumb1", "Palm", (0.018, -0.040, -0.004), (0.050, -0.012, -0.007)),
+    ("Thumb2", "Thumb1", (0.050, -0.012, -0.007), (0.074, 0.022, -0.009)),
 ]
 
 
@@ -32,14 +32,43 @@ def chain(points, steps=8):
     return out + [list(points[-1])]
 
 
+def finger(base, mid, tip):
+    """Slim finger: a little thicker at the joint and near the tip."""
+    lerp = lambda a, b, k: [a[i] + (b[i] - a[i]) * k for i in range(3)]
+    return chain([
+        (*base, 0.0165), (*lerp(base, mid, 0.55), 0.0128), (*mid, 0.0140),
+        (*lerp(mid, tip, 0.45), 0.0120), (*lerp(mid, tip, 0.8), 0.0128), (*tip, 0.0108),
+    ], 5)
+
+
 def shape():
-    s = chain([(0, -0.052, 0, 0.023), (0, -0.025, 0, 0.027)])
-    for x in (-0.018, -0.009, 0.0, 0.009, 0.018):
-        s += chain([(x * 0.5, -0.03, 0, 0.024), (x, 0.018, 0, 0.0205)])
-    s += chain([(0.0185, 0.010, 0, 0.0185), (0.0195, 0.064, 0.003, 0.0155), (0.0195, 0.103, -0.003, 0.0165)])
-    s += chain([(-0.0185, 0.010, 0, 0.0185), (-0.0195, 0.061, 0.003, 0.0155), (-0.0195, 0.097, -0.003, 0.0165)])
-    s += chain([(0.012, -0.030, -0.002, 0.021), (0.046, 0.006, -0.008, 0.0155), (0.054, 0.036, -0.011, 0.0160)])
+    # forearm, narrowing to the wrist
+    s = chain([(0, -0.225, 0, 0.035), (0, -0.150, 0, 0.033), (0, -0.085, 0, 0.0255)], 10)
+    # palm: narrow at the wrist, wide at the knuckles
+    for x in (-0.017, -0.0085, 0.0, 0.0085, 0.017):
+        s += chain([(x * 0.35, -0.080, 0, 0.0235), (x * 0.8, -0.035, 0.001, 0.0215), (x, 0.012, 0.002, 0.0175)], 6)
+    s += finger((0.0165, 0.018, 0.002), (0.0245, 0.062, 0.006), (0.0315, 0.106, 0.000))
+    s += finger((-0.0165, 0.018, 0.002), (-0.0225, 0.062, 0.006), (-0.0265, 0.110, 0.000))
+    # thumb, with a soft pad where it joins the palm
+    s += chain([(0.006, -0.058, -0.003, 0.0215), (0.028, -0.032, -0.005, 0.0185), (0.050, -0.012, -0.007, 0.0142),
+                (0.063, 0.006, -0.008, 0.0128), (0.074, 0.022, -0.009, 0.0112)], 6)
     return s
+
+
+def paint(hand, joints):
+    """Skin tone in the vertex colours: soft blotches, darker joints, lighter palm."""
+    from mathutils import noise
+    layer = hand.data.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
+    for v in hand.data.vertices:
+        tone = 0.90 + 0.16 * noise.noise(v.co * 55.0) + 0.10 * noise.noise(v.co * 140.0)
+        crease = min((v.co - j).length for j in joints)
+        if v.normal.z > 0.1:
+            tone -= 0.26 * max(0.0, 1.0 - crease / 0.017)
+        elif v.normal.z < -0.3:
+            tone += 0.10
+        tone = max(0.45, min(1.0, tone))
+        layer.data[v.index].color = (tone, tone, tone, 1.0)
+    hand.data.color_attributes.active_color = layer
 
 
 def distance(p, a, b):
@@ -52,16 +81,17 @@ def build(side):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     s = 1.0 if side == "left" else -1.0  # the left thumb is on the +X side
     for x, y, z, r in shape():
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=r, location=(x * s, y, z))
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=8, radius=r, location=(x * s, y, z))
+        bpy.context.object.scale.z = 0.86
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.join()
     hand = bpy.context.object
     hand.name = hand.data.name = "Hand"
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     m = hand.modifiers.new("remesh", "REMESH")
-    m.mode, m.voxel_size = "VOXEL", 0.0018
+    m.mode, m.voxel_size = "VOXEL", 0.0020
     m = hand.modifiers.new("smooth", "SMOOTH")
-    m.factor, m.iterations = 0.5, 40
+    m.factor, m.iterations = 0.5, 16
     m = hand.modifiers.new("dec", "DECIMATE")
     m.ratio = 0.16
     for m in list(hand.modifiers):
@@ -84,7 +114,7 @@ def build(side):
     groups = {b[0]: hand.vertex_groups.new(name=b[0]) for b in BONES}
     segs = {n: (flip(a), flip(b)) for n, _, a, b in BONES}
     # The palm is wide, so it is measured as three lines.
-    palm = [(flip((x * 0.5, -0.055, 0)), flip((x, 0.014, 0))) for x in (-0.018, 0.0, 0.018)]
+    palm = [(flip((x * 0.4, -0.220, 0)), flip((x, 0.010, 0))) for x in (-0.018, 0.0, 0.018)]
     weights = []
     for v in hand.data.vertices:
         near = min(segs, key=lambda n: distance(v.co, *segs[n]) if n != "Palm" else min(distance(v.co, *p) for p in palm))
@@ -115,6 +145,7 @@ def build(side):
         for n, x in top:
             if x > 0.0:
                 groups[n].add([i], x / total, "REPLACE")
+    paint(hand, [flip(b[2]) for b in BONES if b[0] != "Palm"])
     hand.parent = arm
     hand.modifiers.new("rig", "ARMATURE").object = arm
 
@@ -136,7 +167,8 @@ def build(side):
     tris = sum(len(f.verts) - 2 for f in bm.faces)
     assert islands == 1 and open_edges == 0, (islands, open_edges)
     path = os.path.abspath(os.path.join(OUT, f"hand_{side}.glb"))
-    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_yup=True, export_materials="NONE", export_animations=False)
+    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_yup=True, export_materials="NONE",
+                              export_vertex_color="ACTIVE", export_active_vertex_color_when_no_material=True, export_animations=False)
     print(f"{side}: one closed mesh, {tris} triangles, {len(BONES)} bones")
 
 

@@ -16,6 +16,7 @@ The cloud machine cannot build APKs, because Google's Android downloads are bloc
 
 ## Builds
 `.github/workflows/build-apk.yml` runs on every push to main and from the "Run workflow" button.
+- Every push is built as a check. A release is published only for the manual button or a commit message containing `[release]`.
 - Version is `0.1.<run number>` and the Android version code is the run number, so both always go up.
 - Secrets `QUEST_KEYSTORE_BASE64` and `QUEST_KEYSTORE_PASSWORD` hold the signing key. Without them it does a check build with a throwaway key and makes no release.
 - `ci/signing_cert_sha256.txt` is the public fingerprint of the key. The build fails if a different key is used.

@@ -9,7 +9,7 @@ const KNUCKLE := deg_to_rad(65.0)
 const JOINT := deg_to_rad(80.0)
 const FOLLOW_SPEED := 22.0
 
-@export var hand_color := Color(1.0, 0.55, 0.2)
+@export var hand_color := Color(0.52, 0.23, 0.17)
 
 var _fingers := 0.0
 var _thumb := 0.0

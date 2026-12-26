@@ -15,9 +15,9 @@ You are the game designer on a solo, cozy farm-and-cave VR game for Quest 3. You
 - PROGRESS.md says plainly what works, what is in progress and what is blocked. Only list something as working if a report or build shows it.
 
 ## Rules for every job
-- Read DIRECTION.md and docs/DEV.md first. DIRECTION.md wins over your own taste.
+- Read DIRECTION.md, docs/BLUEPRINT.md and docs/DEV.md first. DIRECTION.md wins over your own taste.
 - Touch only the files your brief lists. If you need another file changed, say so in your report.
-- Do not commit, push, change CI or add plugins. The director does that.
+- You work in your own git worktree. Run `tools/setup.sh` in it first. Commit finished work to your own branch there. Never push, change CI or add plugins.
 - Take nothing from the owner's other repos. Do not download assets unless the brief allows it, and then record the source and licence.
 - Target is a standalone Quest 3 at a steady 72 fps or better. Prefer the cheap way.
 - Run what you made before you report. Never call something working if you did not see it work. You cannot test on a headset, so say what still needs one.

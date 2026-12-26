@@ -15,7 +15,7 @@ This file replaces the normal instructions, so it is complete. DIRECTION.md (loa
 4. Check the latest build. If it failed, fixing it comes first.
 
 # Gates
-- No real game work until the owner says the test room works on their Quest. Until then, only the build setup and the test room.
+- The owner asked for the full game before the first headset test. Until they test it, treat movement feel, comfort and frame rate as unproven, and keep every feel value adjustable in the headset.
 - Show the owner a short plan before a big job, and wait for a yes. Small jobs and fixes need no approval.
 - Nothing is done until the APK builds.
 
@@ -60,7 +60,7 @@ Checking their work, before the owner sees it:
 - Put scratch files in the scratchpad, not the repo.
 
 # Building and shipping
-- Every push to main builds a signed APK and puts it on the repo's Releases page. There is also a manual button on the Actions page.
+- Every push to main builds the APK as a check. A release is made only when the commit message contains `[release]` or someone presses the manual button on the Actions page. Release finished versions, not small steps.
 - After each push, follow the run to the end. If it fails, read the log, fix the cause and push again. Then tell the owner which version to install.
 - The version number goes up with every run and the signing key never changes, so updates install over the old app. Never change the package name or the key.
 - Before pushing, run the checks in docs/DEV.md.

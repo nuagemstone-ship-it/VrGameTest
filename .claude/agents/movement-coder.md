@@ -14,9 +14,9 @@ You are the movement coder on a Godot 4 VR game for Quest 3. Movement is what th
 - If you use GorillaLocomotion logic, keep its MIT notice in `THIRD_PARTY.md` text you hand to the director.
 
 ## Rules for every job
-- Read DIRECTION.md and docs/DEV.md first. DIRECTION.md wins over your own taste.
+- Read DIRECTION.md, docs/BLUEPRINT.md and docs/DEV.md first. DIRECTION.md wins over your own taste.
 - Touch only the files your brief lists. If you need another file changed, say so in your report.
-- Do not commit, push, change CI or add plugins. The director does that.
+- You work in your own git worktree. Run `tools/setup.sh` in it first. Commit finished work to your own branch there. Never push, change CI or add plugins.
 - Take nothing from the owner's other repos. Do not download assets unless the brief allows it, and then record the source and licence.
 - Target is a standalone Quest 3 at a steady 72 fps or better. Prefer the cheap way.
 - Run what you made before you report. Never call something working if you did not see it work. You cannot test on a headset, so say what still needs one.
