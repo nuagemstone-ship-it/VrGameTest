@@ -1,0 +1,71 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/player/player.gd" id="player"]
+[ext_resource type="Script" path="res://scripts/player/player_hand.gd" id="hand"]
+[ext_resource type="Script" path="res://scripts/player/hand_model.gd" id="model"]
+[ext_resource type="Script" path="res://scripts/xr_start.gd" id="start"]
+[ext_resource type="PackedScene" path="res://assets/models/hand_left.glb" id="left"]
+[ext_resource type="PackedScene" path="res://assets/models/hand_right.glb" id="right"]
+[ext_resource type="PackedScene" path="res://scenes/player/feel_panel.tscn" id="panel"]
+
+[sub_resource type="CapsuleShape3D" id="body"]
+radius = 0.15
+height = 0.51
+
+[node name="Player" type="CharacterBody3D" groups=["player"]]
+process_priority = 100
+process_physics_priority = 100
+collision_layer = 4
+collision_mask = 1
+script = ExtResource("player")
+
+[node name="Body" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.545, 0)
+shape = SubResource("body")
+
+[node name="XRStart" type="Node3D" parent="."]
+script = ExtResource("start")
+
+[node name="Rig" type="XROrigin3D" parent="."]
+top_level = true
+current = true
+
+[node name="Head" type="XRCamera3D" parent="Rig"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
+current = true
+near = 0.03
+far = 400.0
+
+[node name="LeftController" type="XRController3D" parent="Rig"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.2, 1.25, -0.4)
+tracker = &"left_hand"
+pose = &"aim"
+
+[node name="RightController" type="XRController3D" parent="Rig"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.2, 1.25, -0.4)
+tracker = &"right_hand"
+pose = &"aim"
+
+[node name="LeftHand" type="Node3D" parent="." node_paths=PackedStringArray("controller", "model")]
+top_level = true
+script = ExtResource("hand")
+controller = NodePath("../Rig/LeftController")
+model = NodePath("Model")
+
+[node name="Model" parent="LeftHand" instance=ExtResource("left")]
+script = ExtResource("model")
+color = Color(1, 0.55, 0.2, 1)
+side = 1.0
+
+[node name="RightHand" type="Node3D" parent="." node_paths=PackedStringArray("controller", "model")]
+top_level = true
+script = ExtResource("hand")
+controller = NodePath("../Rig/RightController")
+model = NodePath("Model")
+
+[node name="Model" parent="RightHand" instance=ExtResource("right")]
+script = ExtResource("model")
+color = Color(0.2, 0.75, 1, 1)
+side = -1.0
+
+[node name="FeelPanel" parent="." instance=ExtResource("panel")]
