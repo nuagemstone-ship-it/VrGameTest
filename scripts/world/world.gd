@@ -30,6 +30,9 @@ const FARM_ENDS := -1.5
 const COARSE: Array[float] = [0.16, 0.42, 1.1]
 ## Lower takes the coarser versions sooner.
 const COARSE_SOON := 0.05
+const SHADOW_COARSE := 0.02
+## The same for trees, beds and sails. Their own coarse versions are finer steps.
+const ALONE_COARSE := 0.3
 ## Models with more triangles than this stay a mesh of their own, so each can be coarse by itself.
 const BIG := 5000
 ## Areas further away than this are drawn without outlines, metres up or down.
@@ -347,10 +350,14 @@ func _build(i: int) -> void:
 	for small in Layout.dressing(name):
 		_collect(_heap(area, "Dressing"), WorldModels.find(small.model, name), small.place)
 	_merge(area)
-	var shadows := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if name == &"farm" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for drawn: GeometryInstance3D in area.root.find_children("*", "GeometryInstance3D", true, false):
-		drawn.cast_shadow = shadows if not drawn.get_meta(&"no_shadow", false) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		drawn.layers = 1 if name == &"farm" else 2
+		if drawn.material_override == area.paint or drawn.has_meta(&"no_shadow"):
+			drawn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if name == &"farm" and not drawn.has_meta(&"no_shadow"):
+				_cast(area, drawn)
+		elif name != &"farm":
+			drawn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for lamp: Dictionary in Layout.area(name).lights:
 		var light := OmniLight3D.new()
 		light.position = Layout.vector(lamp.at)
@@ -501,6 +508,7 @@ func _fill(area: Area, body: CollisionObject3D, row: Layout.Item, drawn: bool) -
 	if drawn:
 		var visual := MeshInstance3D.new()
 		visual.name = "Visual"
+		visual.lod_bias = ALONE_COARSE
 		visual.mesh = WorldModels.find(row.model, area.name).mesh
 		visual.transform = pose
 		visual.material_override = area.paint
@@ -673,7 +681,8 @@ static func _merge(area: Area) -> void:
 		drawn.lod_bias = COARSE_SOON
 		# Dressing is too small and fine for outlines and shadows. The ground only catches shadows.
 		drawn.material_override = area.plain if which == "Dressing" else area.paint
-		drawn.set_meta(&"no_shadow", which == "Dressing" or which == "Ground")
+		if which == "Dressing" or which == "Ground":
+			drawn.set_meta(&"no_shadow", true)
 		area.scenery.add_child(drawn)
 		@warning_ignore("integer_division")
 		area.triangles += heap.orders[0].size() / 3
@@ -685,6 +694,23 @@ func _make_paint(area: StringName) -> ShaderMaterial:
 	out.shader = FARM_PAINT if area == &"farm" else TOON
 	out.set_shader_parameter(&"sleeps", LAYERS[area])
 	return out
+
+
+## The outline would cast every shadow a second time. So the shadow comes from a copy without one, which
+## may also be much coarser.
+static func _cast(area: Area, drawn: GeometryInstance3D) -> void:
+	var caster: GeometryInstance3D
+	if drawn is MultiMeshInstance3D:
+		caster = MultiMeshInstance3D.new()
+		caster.multimesh = drawn.multimesh
+	else:
+		caster = MeshInstance3D.new()
+		caster.mesh = drawn.mesh
+	caster.name = "Shadow"
+	caster.material_override = area.plain
+	caster.lod_bias = SHADOW_COARSE
+	caster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	drawn.add_child(caster)
 
 
 # --- The player ---
