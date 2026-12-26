@@ -1,0 +1,111 @@
+class_name Knife
+extends Holdable
+## Cuts whatever its edge sweeps through. The plane comes from the path the edge
+## really travelled, so the cut runs exactly where the swing went.
+
+signal cut_made(width: float)
+
+## What the edge can cut: standing plants and loose pieces.
+const CUTS := 16 | 2
+const PATH_STEPS := 3
+
+## Replaces the stand-in knife.
+@export var model: PackedScene
+## The sharp edge, in the knife's own space, and the way it faces.
+@export var edge_start := Vector3(0.0, -0.03, -0.06)
+@export var edge_end := Vector3(0.0, -0.014, -0.31)
+@export var edge_facing := Vector3.DOWN
+## Slowest swing that still cuts, in metres per second.
+@export var min_speed := 1.1
+## How squarely the edge must lead. 1 is dead straight, 0 allows a slap with the flat.
+@export_range(0.0, 1.0) var min_lead := 0.55
+
+static var _swings := 0
+
+var _swing := 0
+var _path: Array[PackedVector3Array] = []
+var _hand: PlayerHand
+var _query := PhysicsShapeQueryParameters3D.new()
+var _box := BoxShape3D.new()
+
+
+func _ready() -> void:
+	_query.shape = _box
+	_query.collision_mask = CUTS
+	var visual: Node3D
+	if model != null:
+		visual = model.instantiate()
+	else:
+		visual = MeshInstance3D.new()
+		visual.mesh = Placeholder.knife()
+	add_child(visual)
+	ToonLook.apply(visual)
+
+
+func _on_taken(hand_now: PlayerHand) -> void:
+	_hand = hand_now
+	_path.clear()
+	_swing = 0
+
+
+func _on_stowed() -> void:
+	_hand = null
+	_path.clear()
+
+
+func _on_held(hand_now: PlayerHand, delta: float) -> void:
+	_hand = hand_now
+	var now := PackedVector3Array([global_transform * edge_start, global_transform * edge_end])
+	if _path.is_empty():
+		_path.append(now)
+		return
+	var before := _path[-1]
+	var along := (now[1] - now[0]).normalized()
+	var move := ((now[0] - before[0]) + (now[1] - before[1])) * 0.5
+	if move.length() > 1.0:
+		# Teleported, not swung.
+		_path = [now]
+		_swing = 0
+		return
+	var velocity := (move - along * move.dot(along)) / delta
+	var speed := velocity.dot((global_basis * edge_facing).normalized())
+	if speed < min_speed * (1.0 if _swing == 0 else 0.6) or speed < velocity.length() * min_lead:
+		_path = [now]
+		_swing = 0
+		return
+	if _swing == 0:
+		_swings += 1
+		_swing = _swings
+	var from := _path[0]
+	_path.append(now)
+	if _path.size() > PATH_STEPS:
+		_path.pop_front()
+	# The sheet between an earlier edge and this one. Its diagonals give the plane.
+	var normal := (now[1] - from[0]).cross(from[1] - now[0]).normalized()
+	if normal == Vector3.ZERO:
+		return
+	var center := (now[0] + now[1]) * 0.5
+	_strike(Plane(normal, center), velocity, along, before, now)
+
+
+func _strike(plane: Plane, velocity: Vector3, along: Vector3, before: PackedVector3Array, now: PackedVector3Array) -> void:
+	var forward := velocity.normalized()
+	var travel := ((now[0] + now[1]) - (before[0] + before[1])).length() * 0.5
+	_box.size = Vector3(travel + 0.01, 0.008, now[0].distance_to(now[1]))
+	_query.transform = Transform3D(Basis(forward, along.cross(forward), along), (now[0] + now[1] + before[0] + before[1]) * 0.25)
+	for hit in get_world_3d().direct_space_state.intersect_shape(_query, 16):
+		var target: Object = hit.collider
+		if target.has_method(&"cut") and target.cut(plane, velocity, _swing, self):
+			# Felt the moment the edge touches, before the cut itself is worked out.
+			_pulse(0.55, 0.025)
+
+
+## Called when a cut is finished. Wide cuts kick harder.
+func cut_through(width: float) -> void:
+	_pulse(clampf(0.45 + width * 3.0, 0.5, 1.0), clampf(0.03 + width * 0.25, 0.04, 0.1))
+	cut_made.emit(width)
+
+
+func _pulse(strength: float, seconds: float) -> void:
+	if _hand != null:
+		_hand.pulse(strength, seconds)

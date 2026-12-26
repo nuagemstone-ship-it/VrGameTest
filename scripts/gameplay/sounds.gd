@@ -1,0 +1,117 @@
+class_name Sounds
+extends Node3D
+## Short sounds made in code. Sounds.play(node, &"pop", position) from anywhere.
+## To use a recording instead, put it in `replacements` under the same name.
+
+const GROUP := &"sounds"
+const RATE := 22050
+const VOICES := 12
+const NAMES: Array[StringName] = [&"slice", &"pop", &"scoop", &"thud", &"grow"]
+
+static var replacements: Dictionary[StringName, AudioStream] = {}
+
+var _made: Dictionary[StringName, AudioStream] = {}
+var _voices: Array[AudioStreamPlayer3D] = []
+var _next := 0
+var _task := -1
+
+
+static func play(node: Node, sound: StringName, at: Vector3, pitch := 1.0, volume_db := 0.0, vary := true) -> void:
+	of(node)._play(sound, at, pitch * (randf_range(0.92, 1.08) if vary else 1.0), volume_db)
+
+
+static func of(node: Node) -> Sounds:
+	var found: Sounds = node.get_tree().get_first_node_in_group(GROUP)
+	if found == null:
+		found = Sounds.new()
+		found.name = "Sounds"
+		found.add_to_group(GROUP)
+		node.get_tree().root.add_child(found)
+	return found
+
+
+func _ready() -> void:
+	for i in VOICES:
+		var voice := AudioStreamPlayer3D.new()
+		voice.unit_size = 4.0
+		voice.max_distance = 30.0
+		add_child(voice)
+		_voices.append(voice)
+	_task = WorkerThreadPool.add_task(_make_all, false, "sounds")
+
+
+func _exit_tree() -> void:
+	_finish_making()
+
+
+func _finish_making() -> void:
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+
+
+func _make_all() -> void:
+	for sound in NAMES:
+		_made[sound] = make(sound)
+
+
+func _play(sound: StringName, at: Vector3, pitch: float, volume_db: float) -> void:
+	if _task >= 0 and not WorkerThreadPool.is_task_completed(_task):
+		return
+	_finish_making()
+	var voice := _voices[_next]
+	_next = (_next + 1) % VOICES
+	voice.stream = replacements.get(sound, _made[sound])
+	voice.pitch_scale = pitch
+	voice.volume_db = volume_db
+	voice.global_position = at
+	voice.play()
+
+
+## Works out one sound, sample by sample.
+static func make(sound: StringName) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = sound.hash()
+	var seconds: float = {&"slice": 0.22, &"pop": 0.14, &"scoop": 0.2, &"thud": 0.2, &"grow": 0.6}[sound]
+	var count := int(seconds * RATE)
+	var bytes := PackedByteArray()
+	bytes.resize(count * 2)
+	var phase := 0.0
+	var smooth := 0.0
+	var smoother := 0.0
+	for i in count:
+		var t := float(i) / RATE
+		var u := t / seconds
+		var noise := rng.randf_range(-1.0, 1.0)
+		var out := 0.0
+		match sound:
+			&"slice":
+				# A bright swish that darkens, with a wet crunch under it.
+				smooth += (noise - smooth) * lerpf(0.9, 0.15, sqrt(u))
+				smoother += (smooth - smoother) * 0.12
+				phase += TAU * lerpf(420.0, 130.0, sqrt(u)) / RATE
+				var crunch := noise * (1.0 if fmod(t * 95.0, 1.0) < 0.25 else 0.0) * exp(-t * 26.0)
+				out = (smooth - smoother) * exp(-t * 17.0) * 0.9 + crunch * 0.4 + sin(phase) * exp(-t * 30.0) * 0.5
+			&"pop":
+				phase += TAU * (280.0 + 900.0 * u) / RATE
+				out = sin(phase) * exp(-t * 34.0)
+			&"scoop":
+				# A soft breath in, ending in a small pluck.
+				smooth += (noise - smooth) * lerpf(0.05, 0.4, u)
+				phase += TAU * lerpf(200.0, 620.0, u * u) / RATE
+				out = smooth * sin(PI * u) * 1.1 + sin(phase) * u * u * (1.0 - u) * 3.2
+			&"thud":
+				phase += TAU * lerpf(150.0, 62.0, sqrt(u)) / RATE
+				smooth += (noise - smooth) * 0.12
+				out = sin(phase) * exp(-t * 24.0) + smooth * exp(-t * 45.0) * 1.2
+			&"grow":
+				# A stretchy rise with a little shimmer on top.
+				phase += TAU * (170.0 + 330.0 * u * u + 14.0 * sin(TAU * 11.0 * t)) / RATE
+				out = (sin(phase) + 0.3 * sin(phase * 2.01) + 0.18 * sin(phase * 3.0)) * sin(PI * pow(u, 0.6)) * 0.55
+		out *= minf(1.0, minf(i / 40.0, (count - i) / 200.0))
+		bytes.encode_s16(i * 2, int(clampf(out * 0.8, -1.0, 1.0) * 32767.0))
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = RATE
+	wav.data = bytes
+	return wav
