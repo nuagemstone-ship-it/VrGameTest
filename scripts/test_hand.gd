@@ -1,15 +1,23 @@
 class_name TestHand
 extends XRController3D
-## Shows a hand on the controller and curls its fingers with the buttons.
+## Shows a hand on the controller and bends its skeleton with the buttons.
 ## Grip curls the two fingers, trigger curls the thumb.
 
 const OUTLINE := preload("res://shaders/outline.gdshader")
 const TOON := preload("res://shaders/toon.gdshader")
-const CURL := deg_to_rad(75.0)
+const KNUCKLE := deg_to_rad(65.0)
+const JOINT := deg_to_rad(80.0)
+const FOLLOW_SPEED := 22.0
 
 @export var hand_color := Color(1.0, 0.55, 0.2)
 
+var _fingers := 0.0
+var _thumb := 0.0
+
 @onready var _model: Node3D = $Model
+@onready var _skeleton: Skeleton3D = _model.find_children("*", "Skeleton3D", true, false)[0]
+## The thumb folds towards the fingers, which is the opposite way on each hand.
+@onready var _thumb_side := 1.0 if tracker == &"left_hand" else -1.0
 
 
 func _ready() -> void:
@@ -23,15 +31,25 @@ func _ready() -> void:
 		mesh.material_override = skin
 
 
-func _process(_delta: float) -> void:
-	set_curl(get_float("grip"), get_float("trigger"))
+func _process(delta: float) -> void:
+	var follow := 1.0 - exp(-FOLLOW_SPEED * delta)
+	_fingers = lerpf(_fingers, get_float("grip"), follow)
+	_thumb = lerpf(_thumb, get_float("trigger"), follow)
+	set_curl(_fingers, _thumb)
 
 
 func set_curl(fingers: float, thumb: float) -> void:
-	_part("FingerA").rotation.x = -fingers * CURL
-	_part("FingerB").rotation.x = -fingers * CURL
-	_part("Thumb").rotation.x = -thumb * CURL * 0.5
+	for f in ["FingerA", "FingerB"]:
+		_bend(f + "1", Vector3.RIGHT, -fingers * KNUCKLE)
+		_bend(f + "2", Vector3.RIGHT, -fingers * JOINT)
+	var axis := Vector3(-0.6, _thumb_side, 0.0).normalized()
+	_bend("Thumb1", axis, thumb * deg_to_rad(28.0))
+	_bend("Thumb2", axis, thumb * deg_to_rad(40.0))
 
 
-func _part(part: String) -> Node3D:
-	return _model.find_child(part, true, false) as Node3D
+## Turns a bone around an axis given in the hand's own space.
+func _bend(bone: String, axis: Vector3, angle: float) -> void:
+	var i := _skeleton.find_bone(bone)
+	var rest := _skeleton.get_bone_global_rest(i).basis
+	var local := rest.inverse() * Basis(axis, angle) * rest
+	_skeleton.set_bone_pose_rotation(i, (_skeleton.get_bone_rest(i).basis * local).get_rotation_quaternion())

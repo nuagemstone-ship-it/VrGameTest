@@ -23,7 +23,12 @@ func _init() -> void:
 	_check("walls stop you", absf(cam.global_position.x) <= 4.61 and absf(cam.global_position.z) <= 4.61)
 	for side in ["LeftHand", "RightHand"]:
 		var hand: Node3D = room.get_node("XROrigin3D/" + side)
-		_check(side + " has palm, two fingers and thumb", hand.find_children("*", "MeshInstance3D", true, false).size() == 4)
+		_check(side + " is one connected mesh", hand.find_children("*", "MeshInstance3D", true, false).size() == 1)
+		var bones: Skeleton3D = hand.find_children("*", "Skeleton3D", true, false)[0]
+		hand.set_curl(0.0, 0.0)
+		var open := bones.get_bone_global_pose(bones.find_bone("FingerA2")).origin
+		hand.set_curl(1.0, 1.0)
+		_check(side + " fingers curl towards the palm", bones.get_bone_global_pose(bones.find_bone("FingerA2")).origin.y < open.y - 0.02)
 	_check("action map loads", load("res://openxr_action_map.tres") is OpenXRActionMap)
 	quit(1 if _failed else 0)
 

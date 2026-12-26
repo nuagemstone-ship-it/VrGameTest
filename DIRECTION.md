@@ -22,6 +22,7 @@ When the owner corrects something, it goes in the log at the bottom and the rule
 ## Hands and body
 - No visible body for now, only hands.
 - Hands have 3 fingers in total: two fingers and a thumb, set close together. Our own design, not a copy of Gilla's model.
+- Each hand is one connected mesh bent by a skeleton. Fingers never look like separate pieces stuck on.
 
 ## Farming
 - A knife with **real mesh slicing**: crops and mushrooms split exactly where the blade passes, and pieces can be cut again. It must feel very satisfying.
@@ -56,3 +57,4 @@ When the owner corrects something, it goes in the log at the bottom and the rule
 
 ## Corrections log
 - 2026-12-26: worker limit raised from 3 to 4.
+- 2026-12-26: hands must be one connected mesh with skeleton animation, not separate finger shapes.
