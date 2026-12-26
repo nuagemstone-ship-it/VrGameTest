@@ -161,16 +161,27 @@ func _top() -> void:
 func _edge() -> void:
 	breath.strength = 0.0
 	_arms(0.3)
-	for angle: float in [0.0, 1.3, 2.6, 3.9, 5.2]:
-		_start(Vector3(cos(angle), 0, sin(angle)) * 21.6 + Vector3.UP * 1.5)
-		rig.player.velocity = Vector3(cos(angle), 0, sin(angle)) * 2.0
+	var bad := []
+	var slow := 0.0
+	var worst := 0.0
+	for i in 36:
+		var angle := TAU * i / 36.0
+		var out := Vector3(cos(angle), 0, sin(angle))
+		_start(out * 21.6 + Vector3.UP * 1.5)
+		rig.player.velocity = out * 2.0
 		var time := 0.0
-		while time < 12.0 and not (time > 2.0 and breath._height_above_ground(rig.player.global_position) < 0.03):
+		while time < 15.0 and not (time > 2.0 and rig.player.ground() != null):
 			_tick()
 			time += 1.0 / HZ
+		_run(0.5)
 		var at := rig.player.global_position
-		rig.check("off the edge at %.1f and back on the farm, at rest" % angle, Vector2(at.x, at.z).length() < 18.0 and at.y > -1.5, "%s after %.1f s, %.1f m/s, on %s" % [at, time, hardest, rig.player.ground()])
+		var on := rig.player.ground()
+		if on == null or on.name != &"F1" or rig.player.velocity.length() > 0.05:
+			bad.append("%d degrees: %s on %s, goal %s, height %.2f, speed %s" % [i * 10, at, on, breath._goal, breath._height_above_ground(at), rig.player.velocity])
+		slow = maxf(slow, time)
+		worst = maxf(worst, hardest)
 		rig.finish()
+	rig.check("off the edge anywhere, back standing on clear grass", bad.is_empty(), "36 falls, longest %.1f s, hardest landing %.2f m/s %s" % [slow, worst, bad])
 	breath.strength = 1.0
 
 

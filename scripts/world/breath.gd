@@ -37,6 +37,8 @@ extends Node3D
 @export var edge_push := 3.0
 
 const OVER_FLOWER := -0.5
+## The edge wind carries the feet this high over the farm.
+const EDGE_HEIGHT := 3.5
 const SPECKS := 60
 
 ## 0 asleep, 1 awake. Fades, so nobody is ever dropped at once.
@@ -50,6 +52,9 @@ var is_carrying := false
 
 var _player: Player
 var _outside := false
+## Where the edge wind sets the player down.
+var _goal := Vector3.ZERO
+var _has_goal := false
 ## Came out of the column in the air: the landing stays soft.
 var _set_down := false
 ## The wind decides velocity.y in this step.
@@ -192,25 +197,77 @@ func _height_above_ground(feet: Vector3) -> float:
 	return maxf(feet.y - hit.position.y, 0.0) if not hit.is_empty() else 10.0
 
 
-## Off the edge: up past the rim, then in over the grass.
+## Off the edge: up past the rim, then in over the farm to a clear patch of grass.
 func _edge_wind(player: Player, feet: Vector3, away: float, delta: float) -> bool:
 	if away > edge_radius and feet.y < -4.0:
 		_outside = true
+		_has_goal = false
 	if not _outside:
 		return false
 	var out := Vector3(feet.x, 0.0, feet.z) / maxf(away, 0.01)
 	var wanted := Vector3.UP * edge_lift
-	if feet.y > 3.0 or player.velocity.y > 0.0 and away < edge_radius - 1.0:
-		wanted = Vector3.UP * clampf((3.5 - feet.y) * 2.0, -1.0, 1.0) - out * edge_push
+	if feet.y > 3.0 and not _has_goal:
+		_goal = _clear_grass(feet)
+		_has_goal = true
+	if _has_goal:
+		var way := Vector3(_goal.x - feet.x, 0.0, _goal.z - feet.z)
+		wanted = way.limit_length(1.0) * edge_push
+		wanted.y = clampf((EDGE_HEIGHT - feet.y) * 2.0, -1.0, 1.0)
+		if way.length() < 0.3:
+			_outside = false
+			_set_down = true
 	elif away < edge_radius + 1.5:
 		# Clear of the rim on the way up.
 		wanted += out * edge_push
 	player.velocity = player.velocity.move_toward(wanted, response * 1.5 * delta)
-	if away < 17.0:
-		_outside = false
-		_set_down = true
 	is_carrying = true
 	return true
+
+
+## The nearest place on the farm with nothing but grass around it and nothing in the way there.
+func _clear_grass(feet: Vector3) -> Vector3:
+	var from := Vector3(feet.x, EDGE_HEIGHT, feet.z)
+	var angle := atan2(feet.z, feet.x)
+	for turn in 19:
+		# 0, 8, -8, 16, -16 degrees and so on along the rim.
+		@warning_ignore("integer_division")
+		var aside := deg_to_rad(8.0 * ((turn + 1) / 2) * (1 if turn % 2 == 1 else -1))
+		for inwards: float in [edge_radius - 4.0, edge_radius - 5.5, edge_radius - 7.0]:
+			var to := Vector3(cos(angle + aside) * inwards, EDGE_HEIGHT, sin(angle + aside) * inwards)
+			if _is_free(from, to):
+				return to
+	return Vector3(cos(angle), 0.0, sin(angle)) * (edge_radius - 4.0)
+
+
+## Room for a body with its arms out, on the way there and down to the ground.
+func _is_free(from: Vector3, to: Vector3) -> bool:
+	var space := get_world_3d().direct_space_state
+	var ball := SphereShape3D.new()
+	ball.radius = 0.8
+	var way := PhysicsShapeQueryParameters3D.new()
+	way.shape = ball
+	way.collision_mask = 1
+	way.transform.origin = from + Vector3.UP * 0.5
+	way.motion = to - from
+	if space.cast_motion(way)[0] < 1.0:
+		return false
+	_ray.from = to
+	_ray.to = to + Vector3.DOWN * 8.0
+	var hit := space.intersect_ray(_ray)
+	if hit.is_empty() or not _is_soft(hit.collider):
+		return false
+	way.transform.origin = to + Vector3.UP * 0.5
+	way.motion = Vector3.DOWN * maxf(to.y - hit.position.y - 0.7, 0.0)
+	if space.cast_motion(way)[0] < 1.0:
+		return false
+	# Low things on the ground, like a fence.
+	way.transform.origin = hit.position
+	way.motion = Vector3.ZERO
+	return space.intersect_shape(way, 8).all(func(near: Dictionary) -> bool: return _is_soft(near.collider))
+
+
+static func _is_soft(thing: Object) -> bool:
+	return thing is not Plant and thing.get_meta(&"surface", &"") == &"plant"
 
 
 # --- What you see ---

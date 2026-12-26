@@ -118,6 +118,7 @@ func _go(seconds: float, closing: bool) -> void:
 	if seconds <= 0.0:
 		_look = _to
 		_show()
+		_grow_trees()
 
 
 static func _of_stage(number: int) -> Dictionary:
@@ -249,7 +250,7 @@ func _make_sun() -> void:
 	sun.shadow_enabled = true
 	sun.light_specular = 0.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 45.0
+	sun.directional_shadow_max_distance = 32.0
 	sun.shadow_bias = 0.06
 	sun.shadow_normal_bias = 1.5
 	# The cave is on layer 2: the sun has no shadow that deep, so it must not light it.
