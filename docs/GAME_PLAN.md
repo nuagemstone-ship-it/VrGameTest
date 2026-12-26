@@ -144,7 +144,7 @@ Everything is one number. Each point in the world has a distance `s` from the st
 - The gameplay coder already has a round wave (`wake_origin`, `wake_radius`, `wake_layer`, `wake_awake`). Keep it and add `wake_shape`, which swaps the plain distance for: 0 height above a level, 1 depth below a level, 2 angle around the shaft, 3 radius + height above the floor. `wake_radius` is then the front. Layers that are already awake show only the bright rim as it crosses them. The models store glow in vertex colour alpha (0 = glows): multiply that by awake.
 - Rim brightness at most 1.6 x the awake colour. Width = max(1.5 m, speed x 0.5 s) (make `WAKE_WIDTH` a value, and widen the grey-to-colour step as well), smooth on both sides, so **any single point takes at least 0.5 s to brighten. One front, once. No flashes, no flicker, no camera shake, no slow motion.**
 - Things with behaviour (plants, routes, crystals) are sorted by their `s` once at the start and fire as the front passes.
-- `front_pos` is read from the music clock, not the frame clock, so light and beat cannot drift.
+- The front (`wake_radius`) is read from the music clock, not the frame clock, so light and beat cannot drift.
 - 100 BPM: beat = 0.6 s, bar = 2.4 s, music loop = 4 bars = 9.6 s. The heartbeat is one per 2 beats.
 
 ### 3.3 After the last pour (beds 0, 2, 4 and 6): hold the music back
@@ -582,7 +582,7 @@ If a player does nothing for 60 s **(g)**, the thing to do next pulses once, sof
 |---|---|---|
 | T 0.0-3.6 | Light climbs the root's veins from the floor up to your hands | Low voices rise with it. Rumble 0.1 to 0.6 |
 | 3.6-4.8 | The bud opens into a wide mushroom under you. Dark all round | Near silence, one breath |
-| **4.8 the drop** (beat 0) | Light floods down the root, out over the floor, up the walls and across the ceiling, closing in on the gate above you. `s` = radius + height above the floor, **8 m/s**. Caps, vines, pillars bloom | Everything plays, voices and all, melody still held back. Thump 1.0 for 0.25 s |
+| **4.8 the drop** (beat 0) | Light floods down the root, out over the floor, up the walls and across the ceiling, closing in on the gate above you. `s` = radius + height above the floor (on the ceiling: 32 + 12 - radius), **8 m/s**. Caps, vines, pillars bloom | Everything plays, voices and all, melody still held back. Thump 1.0 for 0.25 s |
 | **beat 8** | It meets above you and shoots into the shaft as one ring | The melody starts. The crown lifts off |
 | beats 8-32 | The ring climbs from -63 to 0 at **4.4 m/s**. If a hand or your body is on the crown, it rises at the same speed 7 m behind, so **each layer bursts open just ahead of you**. Layer 3 at beats 8-16, layer 2 at 16-24, layer 1 at 24-32 | Each layer's own part takes the lead for its 8 beats. A swell in the hands at -41 and -20 |
 | **beat 32** (24 s) | The ring breaks out of the ground and runs over the farm to the edge, 7.5 m/s, 4 beats | Second hit, the loudest moment of the game |
