@@ -66,10 +66,12 @@ jobs:
 
       - name: Import and test
         run: |
+          set -o pipefail
           timeout 600 godot --headless --import
           for t in tests/*_test.gd; do
             echo "== $t"
-            timeout -k 5 120 godot --headless --xr-mode off --fixed-fps 72 -s "$t" || { echo "::error::$t failed or got stuck (exit $?)"; exit 1; }
+            timeout -k 5 120 godot --headless --xr-mode off --fixed-fps 72 -s "$t" 2>&1 | tee "$RUNNER_TEMP/test.log" || { echo "::error::$t failed or got stuck"; exit 1; }
+            if grep -q "SCRIPT ERROR" "$RUNNER_TEMP/test.log"; then echo "::error::$t has a script error"; exit 1; fi
           done
 
       - name: Get signing key
