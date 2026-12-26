@@ -10,7 +10,7 @@ The cloud machine cannot build APKs, because Google's Android downloads are bloc
 
 ## Checks before a push
 - `godot --headless --import` shows no errors
-- `for t in tests/*_test.gd; do godot --headless --xr-mode off -s $t; done` all PASS
+- `for t in tests/*_test.gd; do godot --headless --xr-mode off --fixed-fps 72 -s $t; done` all PASS
 - Pictures: `xvfb-run -a godot --xr-mode off -s tools/shot.gd -- res://scenes/test_room.tscn progress/name.png [camera x,y,z] [look at x,y,z]`
 - Models: `python3 art/<name>.py`, then import again
 

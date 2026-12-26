@@ -307,8 +307,8 @@ func _pouring() -> void:
 	_check("the 10th seed completes the last spot and the bed", filled.size() == 3 and full[0] == 1 and bed.is_full() and _harvest.total() == 3)
 	_player.position = Vector3(3, 0, 5)
 	await _wait(3.0)
-	_check("three full plants stand, as big as the plan says", bed.plants().size() == 3 and bed.plants().all(func(p: Plant) -> bool:
-			return not p.is_growing() and absf(p._scale - 1.5) < 0.001))
+	_check("three full plants stand at their bed size", bed.plants().size() == 3 and bed.plants().all(func(p: Plant) -> bool:
+			return not p.is_growing() and absf(p._scale - p.kind.bed_scale) < 0.001))
 	var saved: Variant = JSON.parse_string(JSON.stringify([10, 4, 0]))
 	bed.set_seeds(saved)
 	_check("a bed loads from a save", bed.get_seeds() == ([10, 4, 0] as Array[int]) and bed.plants().size() == 1 and not bed.plants()[0].is_growing()
@@ -388,15 +388,19 @@ func _all_regrow() -> void:
 			await _wait(0.1)
 		_check("%s is cut" % id, plant.is_growing() and plant.stump.volume < plant.kind.data.volume * 0.95)
 	_clear()
-	var clock := 0.2
+	var clock := 0.0
+	# How long each still has to go.
 	var grown: Dictionary[StringName, float] = {}
+	var before: Dictionary[StringName, float] = {}
+	for plant in plants:
+		before[plant.kind.id] = plant._age
 	while clock < longest + 3.0:
 		await physics_frame
 		await process_frame
 		clock += TICK
 		for plant in plants:
 			if not plant.is_growing() and not grown.has(plant.kind.id):
-				grown[plant.kind.id] = clock
+				grown[plant.kind.id] = clock + before[plant.kind.id]
 	for plant in plants:
 		var id := plant.kind.id
 		_check("%s is whole again after %.0f s (its time is %.0f)" % [id, grown.get(id, -1.0), plant.kind.regrow_seconds],
