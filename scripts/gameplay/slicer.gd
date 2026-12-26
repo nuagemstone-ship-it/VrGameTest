@@ -294,26 +294,109 @@ class _Cut:
 		if fits:
 			_fan(loop, middle, radius)
 			return
-		# No single point sees the whole outline: clip it into triangles instead.
-		var ids := PackedInt32Array()
-		for s in loop:
-			ids.append(seg_from[s])
-		for hole in _sorted_holes(holes):
-			ids = _bridge(ids, hole)
+		# No single point sees the whole outline: lay a rind along the skin and clip the
+		# rest into triangles. Without the rind if the shape is too thin for one.
+		var all: Array[PackedInt32Array] = [loop]
+		all.append_array(_sorted_holes(holes))
+		var edge: Array[PackedInt32Array] = []
+		var area := 0.0
+		for one in all:
+			var ids := PackedInt32Array()
+			for s in one:
+				ids.append(seg_from[s])
+			edge.append(ids)
+			area += _area(one)
+		var tris := PackedInt32Array()
+		for width: float in [0.07, 0.03]:
+			var inner: Array[PackedInt32Array] = []
+			for ids in edge:
+				inner.append(_inset(ids, radius * width))
+			tris = _clip_ears(_join(inner))
+			if not tris.is_empty() and _rind_fits(edge, inner, tris, area):
+				for k in all.size():
+					_add_rind(all[k], edge[k], inner[k], middle, radius)
+				break
+			tris.clear()
+		if tris.is_empty():
+			tris = _clip_ears(_join(edge), true)
 		var up := {}
 		var down := {}
-		for id in ids:
+		for id in tris:
 			if not up.has(id):
-				var mark := _mark(0.6, (flat[id] - middle) / radius)
+				var mark := _mark(0.5, (flat[id] - middle) / radius)
 				up[id] = _add_vertex(id, -from_plane.basis.z, mark)
 				down[id] = _add_vertex(id, from_plane.basis.z, mark)
-		var tris := _clip_ears(ids)
 		for t in range(0, tris.size(), 3):
 			var a := tris[t]
 			var b := tris[t + 1]
 			var c := tris[t + 2]
 			upper.append_array(PackedInt32Array([up[a], up[b], up[c]]))
 			lower.append_array(PackedInt32Array([down[a], down[c], down[b]]))
+
+	func _join(outlines: Array[PackedInt32Array]) -> PackedInt32Array:
+		var ids := outlines[0]
+		for k in range(1, outlines.size()):
+			ids = _bridge(ids, outlines[k])
+		return ids
+
+	## New points a little way in from an outline. Less far where edges are short.
+	func _inset(ids: PackedInt32Array, width: float) -> PackedInt32Array:
+		var n := ids.size()
+		var way := PackedVector2Array()
+		for i in n:
+			var p := flat[ids[i]]
+			var a := (p - flat[ids[i - 1]]).normalized().orthogonal()
+			var b := (flat[ids[(i + 1) % n]] - p).normalized().orthogonal()
+			# orthogonal() points right of the edge, and the inside is on the left.
+			way.append(-(a + b) / maxf(1.0 + a.dot(b), 0.5) * width)
+		for pass_number in 10:
+			var clean := true
+			for i in n:
+				var j := (i + 1) % n
+				var along := flat[ids[j]] - flat[ids[i]]
+				if (along + way[j] - way[i]).dot(along) < 0.0:
+					way[i] *= 0.5
+					way[j] *= 0.5
+					clean = false
+			if clean:
+				break
+		var out := PackedInt32Array()
+		for i in n:
+			var p := flat[ids[i]] + way[i]
+			out.append(flat.size())
+			flat.append(p)
+			solid.append(from_plane * Vector3(p.x, p.y, level))
+		return out
+
+	## True if the rind and the middle cover the face once, with nothing folded over.
+	func _rind_fits(edge: Array[PackedInt32Array], inner: Array[PackedInt32Array], tris: PackedInt32Array, area: float) -> bool:
+		var sum := 0.0
+		for t in range(0, tris.size(), 3):
+			sum += absf((flat[tris[t + 1]] - flat[tris[t]]).cross(flat[tris[t + 2]] - flat[tris[t]]))
+		for k in edge.size():
+			var n := edge[k].size()
+			for i in n:
+				var a := flat[edge[k][i]]
+				var c := flat[inner[k][(i + 1) % n]]
+				sum += absf((flat[edge[k][(i + 1) % n]] - a).cross(c - a)) + absf((c - a).cross(flat[inner[k][i]] - a))
+		return sum * 0.5 < area * 1.0005
+
+	func _add_rind(loop: PackedInt32Array, edge: PackedInt32Array, inner: PackedInt32Array, middle: Vector2, radius: float) -> void:
+		var up_n := -from_plane.basis.z
+		var down_n := from_plane.basis.z
+		var n := loop.size()
+		for i in n:
+			var j := (i + 1) % n
+			var skin := seg_skin[loop[i]] == 1
+			var up := PackedInt32Array()
+			var down := PackedInt32Array()
+			for id: int in [edge[i], edge[j], inner[j], inner[i]]:
+				var depth := 0.5 if not skin else (0.0 if up.size() < 2 else 0.17)
+				var mark := _mark(depth, (flat[id] - middle) / radius)
+				up.append(_add_vertex(id, up_n, mark))
+				down.append(_add_vertex(id, down_n, mark))
+			upper.append_array(PackedInt32Array([up[0], up[1], up[2], up[0], up[2], up[3]]))
+			lower.append_array(PackedInt32Array([down[0], down[2], down[1], down[0], down[3], down[2]]))
 
 	func _mark(depth: float, at: Vector2) -> Color:
 		return Color(depth, at.x * 0.5 + 0.5, at.y * 0.5 + 0.5, 0.0)
@@ -407,18 +490,16 @@ class _Cut:
 			sum += p
 		return sum / area.size()
 
-	## Holes furthest right first, so each one finds a clear way out.
+	## Holes furthest right first, each starting at its rightmost point, so each finds a clear way out.
 	func _sorted_holes(holes: Array) -> Array[PackedInt32Array]:
 		var out: Array[PackedInt32Array] = []
 		for loop: PackedInt32Array in holes:
-			var ids := PackedInt32Array()
 			var right := 0
 			for i in loop.size():
-				ids.append(seg_from[loop[i]])
-				if flat[ids[i]].x > flat[ids[right]].x:
+				if flat[seg_from[loop[i]]].x > flat[seg_from[loop[right]]].x:
 					right = i
-			out.append(ids.slice(right) + ids.slice(0, right))
-		out.sort_custom(func(a: PackedInt32Array, b: PackedInt32Array) -> bool: return flat[a[0]].x > flat[b[0]].x)
+			out.append(loop.slice(right) + loop.slice(0, right))
+		out.sort_custom(func(a: PackedInt32Array, b: PackedInt32Array) -> bool: return flat[seg_from[a[0]]].x > flat[seg_from[b[0]]].x)
 		return out
 
 	## Joins a hole to the outline with a slit, making one outline.
@@ -464,9 +545,9 @@ class _Cut:
 		return ((b - a).cross(c - a) > 0.0) != ((b - a).cross(d - a) > 0.0) \
 				and ((d - c).cross(a - c) > 0.0) != ((d - c).cross(b - c) > 0.0)
 
-	## Cuts corners off the outline until nothing is left. If no clean corner exists
-	## it takes the most open one, so the face always ends up closed.
-	func _clip_ears(ids: PackedInt32Array) -> PackedInt32Array:
+	## Cuts corners off the outline until nothing is left. If no clean corner exists it
+	## gives up, or with `force` takes the most open one so the face always ends up closed.
+	func _clip_ears(ids: PackedInt32Array, force := false) -> PackedInt32Array:
 		var out := PackedInt32Array()
 		var left := ids.duplicate()
 		var i := 0
@@ -482,6 +563,8 @@ class _Cut:
 				tried += 1
 				continue
 			if tried >= n:
+				if not force:
+					return PackedInt32Array()
 				i = _widest_corner(left)
 				ia = left[(i + n - 1) % n]
 				ib = left[i]
