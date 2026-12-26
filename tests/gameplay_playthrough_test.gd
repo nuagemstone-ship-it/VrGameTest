@@ -458,15 +458,18 @@ func _ride(half: bool) -> void:
 	_go(crown.global_position + Vector3.UP * 4.2, crown.global_position + Vector3.FORWARD * 5.0)
 	hovers = false
 	await _until("the player lands on the bud", 5.0, func() -> bool: return player.ground() == world.item(&"CROWN"))
-	# Down on it with one hand, and holds tight until it opens.
+	# Down on it with one hand. The first time it only leans on it, then it holds tight until it opens.
 	for i in 40:
 		hands[0] = AT_REST[0].lerp(Vector3(-0.2, -1.5, -0.2), i / 39.0)
 		await _frames(1)
 		if player.left_hand.is_touching():
 			break
-	player.left_hand.grip = 1.0
+	player.left_hand.grip = 0.0 if half else 1.0
 	await _until("the crown is held", 5.0, func() -> bool: return story.wave_now == 4)
+	if half:
+		hands.assign(AT_REST)
 	await _until("it opens", 10.0, func() -> bool: return crown.state == Crown.State.OPEN)
+	rig.check("with the player still at it", player.global_position.distance_to(crown.global_position) < 4.0, "at %s" % player.global_position)
 	hands.assign(AT_REST)
 	player.left_hand.grip = 0.0
 	await _until("it leaves with the player", 20.0, func() -> bool: return crown.state == Crown.State.RIDING)

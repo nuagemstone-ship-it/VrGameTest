@@ -204,7 +204,8 @@ func _move_pieces(delta: float) -> void:
 		var goal := flight.hand.global_position
 		piece.global_position = flight.from.lerp(flight.lift, s).lerp(flight.lift.lerp(goal, s), s)
 		piece.rotation += flight.spin * delta * (0.3 + t)
-		piece.show_size(lerpf(1.0, 0.12, smoothstep(0.25, 1.0, s)))
+		# Big ones shrink sooner, so nothing huge flies past the eyes.
+		piece.show_size(lerpf(1.0, 0.12, smoothstep(0.0, 0.5, s) if piece.is_big() else smoothstep(0.25, 1.0, s)))
 
 
 func _arrive(flight: Flight) -> void:

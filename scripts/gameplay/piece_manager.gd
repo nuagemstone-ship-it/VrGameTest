@@ -12,10 +12,15 @@ const THUD_SPEED := 0.9
 const SPARE := 24
 ## A cut this soon after the last one plays the next note up.
 const CHAIN_TIME := 1.2
+## Something big does not vanish while the player looks at it from nearer than this.
+const LOOKS_AT := 5.0
 
 ## The most loose pieces at once. Over it, the oldest worthless crumbs out of view shrink away
 ## and the oldest pieces with a seed fly to the player.
 @export var max_pieces := 150
+## The most big pieces at once. They stay until they are cut smaller, but over this the oldest one flies
+## to the hand by itself.
+@export var max_big_pieces := 24
 ## This many pieces of one material that draw themselves are joined into a PieceBatch.
 @export var batch_from := 8
 ## Time per frame for turning finished cuts into pieces. At least one always goes through.
@@ -237,6 +242,7 @@ func _physics_process(delta: float) -> void:
 	if _next_limit_check <= 0.0:
 		_next_limit_check = 0.25
 		_keep_to_limit()
+		_keep_to_big_limit()
 
 
 ## Puts a piece in the world. It hangs still for `wait` seconds, then moves.
@@ -444,6 +450,31 @@ func _make_slash() -> MeshInstance3D:
 	streak.visible = false
 	add_child(streak)
 	return streak
+
+
+## One at a time, a few times a second.
+func _keep_to_big_limit() -> void:
+	var big := pieces.filter(func(piece: LoosePiece) -> bool: return piece.is_big() and piece.is_idle())
+	var harvest: Harvest = get_tree().get_first_node_in_group(Harvest.GROUP)
+	if big.size() <= max_big_pieces or harvest == null:
+		return
+	for piece: LoosePiece in big:
+		if not _in_use(piece) and harvest.take(piece, true):
+			return
+
+
+## The player holds it, stands on it or looks at it up close.
+func _in_use(piece: LoosePiece) -> bool:
+	var player := PlantAbility.find_player(self)
+	if player == null:
+		return false
+	if player.ground() == piece or not PlantAbility.hands_on(player, piece).is_empty():
+		return true
+	var from := player.head.global_position
+	var to := piece.global_position - from
+	# Half its length may reach into view.
+	var wide := asin(clampf(piece.length * 0.5 / maxf(to.length(), 0.01), 0.0, 1.0)) + deg_to_rad(55.0)
+	return to.length() - piece.length * 0.5 < LOOKS_AT and to.angle_to(-player.head.global_basis.z) < wide
 
 
 func _keep_to_limit() -> void:

@@ -30,6 +30,7 @@ func _init() -> void:
 	await _blade_light()
 	await _in_beds()
 	await _in_the_breath()
+	await _too_many_big_ones()
 	ground.free()
 	quit(1 if rig.failed else 0)
 
@@ -468,4 +469,45 @@ func _in_the_breath() -> void:
 		await _frames(90)
 		drops.append(from - piece.global_position.y)
 	rig.check("in it they hang, outside they fall", drops[0] < 0.15 and drops[1] > 0.6, "%.2f and %.2f m down in 1.25 s" % drops)
+	await _clear()
+
+
+## Over the limit the oldest big piece comes to the hand, but none the player holds, stands on or looks at.
+func _too_many_big_ones() -> void:
+	print("- too many big pieces")
+	var pieces := PieceManager.of(root)
+	pieces.max_big_pieces = 2
+	var kind := PlantKinds.named(&"mushroom_tower")
+	var crops: Array[LoosePiece.Crop] = []
+	# Under the feet, in the hand, in view, two behind the back, and one more far ahead.
+	var big: Array[LoosePiece] = []
+	for at: Vector3 in [Vector3(0, 0.2, 0), Vector3(0.8, 1.5, 0), Vector3(0, 1.0, -3), Vector3(0, 1.0, 4), Vector3(3, 1.0, 4), Vector3(0, 1.0, -14)]:
+		var part := PieceManager.Part.new()
+		PieceManager.make_loose(part, kind.data, 1.6 / kind.bounds.size.y)
+		part.mesh = part.data.to_mesh(kind.material)
+		var piece := pieces.add_piece(part, kind, Transform3D(Basis(Vector3.RIGHT, PI / 2), at))
+		piece.crop = LoosePiece.Crop.new(1)
+		# Still, but free as far as the game knows.
+		piece.freeze = true
+		crops.append(piece.crop)
+		big.append(piece)
+	var ask := PhysicsRayQueryParameters3D.create(Vector3(0, 3, 0), Vector3.ZERO, 1)
+	await _frames(2)
+	var top := (root.world_3d.direct_space_state.intersect_ray(ask).position as Vector3).y
+	rig.left = Vector3(-0.2, -0.3, -0.3)
+	rig.right = Vector3(0.2, -0.3, -0.3)
+	var player := _player(Vector3(0, top, 0))
+	await _frames(20)
+	var stands := player.ground() == big[0]
+	rig.right = big[1].global_position - rig.eyes()
+	player.right_hand.grip = 1.0
+	await _frames(20)
+	rig.check("the player stands on one and holds one", stands and player.right_hand.surface.node == big[1], "%s, %s" % [stands, player.right_hand.surface.node])
+	var harvest := Harvest.new()
+	player.add_child(harvest)
+	await _frames(72 * 5)
+	var left := range(6).filter(func(i: int) -> bool: return is_instance_valid(big[i]) and pieces.pieces.has(big[i]))
+	rig.check("the three behind and far away fly to the hand, these three stay", left == [0, 1, 2], "%s" % [left])
+	rig.check("with their seeds", harvest.total() == 3 and crops.map(func(c: LoosePiece.Crop) -> int: return c.seeds_left) == [1, 1, 1, 0, 0, 0], "%d seeds" % harvest.total())
+	pieces.max_big_pieces = 24
 	await _clear()

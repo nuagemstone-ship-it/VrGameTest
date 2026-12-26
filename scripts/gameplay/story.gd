@@ -538,13 +538,14 @@ func _open_gate(bed: int) -> void:
 	save()
 
 
-## The warm air reaches down to the deepest layer that is awake.
+## The warm air reaches down to the deepest layer that is awake. Once gate 3 is open it goes on down to the
+## bud, but not while the crown waits to be held: nobody is blown off it before it leaves with them.
 func _breathe(layers: int) -> void:
 	var breath := get_tree().get_first_node_in_group(&"breath")
 	if breath == null:
 		return
 	if layers > 0:
-		breath.call(&"set_reach", float(Layout.area(LAYERS[layers]).bottom) - (5.5 if layers == 3 and _world.gates[3].is_open else 0.0))
+		breath.call(&"set_reach", float(Layout.area(LAYERS[layers]).bottom) - (5.5 if layers == 3 and _world.gates[3].is_open and not _is_gathered() else 0.0))
 	if layers == 4:
 		breath.set(&"root_radius", 8.0)
 		breath.set(&"top", 11.0)
@@ -560,6 +561,7 @@ func _on_knot_filled(count: int) -> void:
 	if _music() != null:
 		_music().call(&"set_knots", count)
 	if _is_gathered():
+		_breathe(3)
 		_after(GROW, _gather)
 
 
@@ -607,12 +609,15 @@ func start_wave(number: int, hand: Node3D = null) -> void:
 		_finale.light_veins(BUILD[4] + CROWN_OPENS + maxf(-beat_time() - BUILD[4], 0.0))
 		_events.append([CROWN_OPENS, _finale.crown.open.bind(-CROWN_OPENS)])
 		_events.append([0.0, _finale.wake])
-		_events.append([CROWN_LEAVES, _finale.crown.leave])
+		_events.append([CROWN_LEAVES, func() -> void:
+			_finale.crown.leave()
+			_breathe(4)])
 	if _sky != null:
 		_events.append([SKY_AT[number], func() -> void: _sky.set_stage(maxi(_sky_stage(), WAVE_SKY[number]), SKY_SECONDS[number])])
 	hearts[number - 1].set_state(Heart.State.FULL)
 	_gather_specks(hearts[number - 1])
-	_breathe(number)
+	if number < 4:
+		_breathe(number)
 	wave.play(_legs(number), beat_time)
 	wave_started.emit(number)
 
