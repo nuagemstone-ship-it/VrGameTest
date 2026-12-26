@@ -1,60 +1,46 @@
 class_name WorldPlants
 extends RefCounted
-## Makes the plants of the layout with the gameplay coder's Plant and PlantKinds.
-## They are looked up by path, so the world also stands without them, with plain shapes for plants.
+## The plants of the layout: one PlantKind for each area they stand in, because each area sleeps by itself.
+## open() makes them on the main thread. After that any thread may use make().
 
-const PLANT := "res://scripts/gameplay/plant.gd"
-const KINDS := "res://scripts/gameplay/plant_kinds.gd"
-
-static var _kinds: Dictionary[String, Resource] = {}
-static var _lock := Mutex.new()
+static var _kinds: Dictionary[String, PlantKind] = {}
 
 
 static func is_plant(model: String) -> bool:
-	return model.begins_with("crop_") or model.begins_with("mushroom_")
+	return PlantKinds.TABLE.has(StringName(model))
 
 
-## Reads the plain kind once. On the main thread, because everybody shares it.
-static func prepare(model: String) -> void:
-	if ResourceLoader.exists(KINDS):
-		(load(KINDS) as GDScript).named(StringName(model))
+## Main thread only. `layer` is the one it sleeps with. `copies` hang end to end as one long plant.
+static func open(model: String, area: StringName, layer: int, copies: int) -> void:
+	var key := _key(model, area, copies)
+	if _kinds.has(key):
+		return
+	var kind: PlantKind = PlantKinds.named(StringName(model)).duplicate()
+	kind.sleeps = layer if area != &"farm" else -1
+	if copies > 1:
+		kind.model = null
+		kind.mesh = _chain(WorldModels.find(model, area).mesh, copies)
+	kind.prepare()
+	_kinds[key] = kind
 
 
-## A plant that sleeps with its layer. `copies` hang end to end as one long plant.
-static func make(model: String, area: StringName, layer: int, copies: int) -> CollisionObject3D:
-	if not ResourceLoader.exists(PLANT):
-		return null
-	var plant: CollisionObject3D = (load(PLANT) as GDScript).new()
-	plant.set(&"kind", _kind(model, area, layer, copies))
+static func make(model: String, area: StringName, copies: int) -> Plant:
+	var plant := Plant.new()
+	plant.kind = _kinds[_key(model, area, copies)]
 	return plant
 
 
 ## Materials of all plants of an area.
 static func paints(area: StringName) -> Array[ShaderMaterial]:
 	var out: Array[ShaderMaterial] = []
-	_lock.lock()
 	for key in _kinds:
 		if key.get_slice(" ", 1) == area:
-			out.append(_kinds[key].get(&"material"))
-	_lock.unlock()
+			out.append(_kinds[key].material)
 	return out
 
 
-static func _kind(model: String, area: StringName, layer: int, copies: int) -> Resource:
-	var key := "%s %s %d" % [model, area, copies]
-	_lock.lock()
-	if not _kinds.has(key):
-		var plain: Resource = (load(KINDS) as GDScript).named(StringName(model))
-		var kind := plain.duplicate()
-		kind.set(&"sleeps", layer if area != &"farm" else -1)
-		if copies > 1:
-			kind.set(&"model", null)
-			kind.set(&"mesh", _chain(WorldModels.find(model, area).mesh, copies))
-		kind.call(&"prepare")
-		_kinds[key] = kind
-	var found := _kinds[key]
-	_lock.unlock()
-	return found
+static func _key(model: String, area: StringName, copies: int) -> String:
+	return "%s %s %d" % [model, area, copies]
 
 
 ## The same hanging model several times, each starting where the last one ends.

@@ -1,14 +1,18 @@
 class_name WorldModels
 extends RefCounted
 ## Finds the model for a name in the layout, in the colours of its area, with its solid shape.
-## Both the look and what hands touch come from the file. Safe to use on a thread.
+## Both the look and what hands touch come from the file.
+## Two steps: open() reads the files on the main thread, because only that may ask the renderer for the
+## points of a mesh. After that any thread may find() them, since nothing changes any more.
 
 const FOLDER := "res://assets/models/"
 ## Which file is used for which name. Swap the whole cave kit there, without touching code.
 const KIT := "res://scripts/world/layout/kit.json"
 
+## By area and name of the layout. Several names may share a file.
 static var _known: Dictionary[String, Model] = {}
-static var _lock := Mutex.new()
+static var _by_path: Dictionary[String, Model] = {}
+static var _kit: Dictionary = {}
 
 
 class Model:
@@ -24,7 +28,9 @@ class Model:
 
 
 static func _table() -> Dictionary:
-	return (load(KIT) as JSON).data
+	if _kit.is_empty():
+		_kit = (load(KIT) as JSON).data
+	return _kit
 
 
 ## A number about a model from the kit table, 0 if it has none.
@@ -44,26 +50,29 @@ static func path_of(model: String, area: StringName) -> String:
 	return path if ResourceLoader.exists(path) else ""
 
 
-static func find(model: String, area: StringName) -> Model:
+## Main thread only.
+static func open(model: String, area: StringName) -> void:
+	var key := area + "/" + model
+	if _known.has(key):
+		return
 	var path := path_of(model, area)
-	var key := path if path != "" else model
-	_lock.lock()
-	var known: Model = _known.get(key)
-	_lock.unlock()
-	if known == null:
-		known = _stand_in(model) if path == "" else _open(path)
-		_lock.lock()
-		_known[key] = known
-		_lock.unlock()
-	return known
+	if path != "" and not _by_path.has(path):
+		_by_path[path] = _read(path)
+	_known[key] = _stand_in(model) if path == "" else _by_path[path]
+
+
+## A model that was opened before, or null.
+static func find(model: String, area: StringName) -> Model:
+	return _known.get(area + "/" + model)
 
 
 ## Frees the memory of models that were only needed while building.
 static func forget() -> void:
 	_known.clear()
+	_by_path.clear()
 
 
-static func _open(path: String) -> Model:
+static func _read(path: String) -> Model:
 	var out := Model.new()
 	out.path = path
 	var scene := (load(path) as PackedScene).instantiate()
