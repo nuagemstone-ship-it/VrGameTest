@@ -115,9 +115,9 @@ func set_counts(saved: Dictionary) -> void:
 
 
 ## Sends a piece to the hand now, however far away it is.
-func take(piece: LoosePiece) -> bool:
+func take(piece: LoosePiece, even_big := false) -> bool:
 	var hand := _free_hand(piece.global_position)
-	if hand == null or not piece.is_idle() or piece.is_big():
+	if hand == null or not piece.is_idle() or (piece.is_big() and not even_big):
 		return false
 	piece.set_state(LoosePiece.State.TAKEN)
 	var flight := Flight.new()

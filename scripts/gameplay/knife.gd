@@ -14,6 +14,11 @@ const PATH_STEPS := 3
 
 const MODEL := "res://assets/models/knife.glb"
 const TRAIL_STEPS := 9
+## How long the light of a glowbulb stays on the blade, and how far it reaches.
+const LIGHT_SECONDS := 60.0
+const LIGHT_FADE := 5.0
+const LIGHT_REACH := 6.0
+const LIGHT_POWER := 1.4
 
 ## Leave empty for the game's knife.
 @export var model: PackedScene
@@ -28,6 +33,7 @@ const TRAIL_STEPS := 9
 @export_range(0.0, 1.0) var min_lead := 0.55
 
 static var _swings := 0
+static var _lit: Knife
 
 var _swing := 0
 var _path: Array[PackedVector3Array] = []
@@ -39,6 +45,10 @@ var _bounced := 0
 var _trail := MeshInstance3D.new()
 var _trail_paint := ShaderMaterial.new()
 var _trail_edges: Array[PackedVector3Array] = []
+var _light_left := 0.0
+var _lamp := OmniLight3D.new()
+var _coat := MeshInstance3D.new()
+var _coat_paint := StandardMaterial3D.new()
 
 
 func _ready() -> void:
@@ -61,6 +71,65 @@ func _ready() -> void:
 	_trail_paint.shader = preload("res://shaders/trail.gdshader")
 	add_child(_trail)
 	_trail.global_transform = Transform3D.IDENTITY
+	_make_light(visual)
+
+
+## The knife that shines now, or null.
+static func lit() -> Knife:
+	return _lit if is_instance_valid(_lit) and _lit.is_lit() else null
+
+
+func is_lit() -> bool:
+	return _light_left > 0.0
+
+
+## Coats the blade with light for a minute.
+func light_up(color: Color) -> void:
+	if not is_lit():
+		Sounds.play(self, &"bell", global_position, 0.75, -4.0)
+	_light_left = LIGHT_SECONDS
+	_lit = self
+	_lamp.light_color = color
+	_coat_paint.albedo_color = color.lightened(0.35)
+	_lamp.visible = true
+	_coat.visible = true
+
+
+func _process(delta: float) -> void:
+	if not is_lit():
+		return
+	_light_left = maxf(_light_left - delta, 0.0)
+	var left := minf(_light_left / LIGHT_FADE, 1.0)
+	_lamp.light_energy = LIGHT_POWER * left
+	_coat.transparency = 1.0 - left
+	_lamp.visible = is_lit()
+	_coat.visible = is_lit()
+
+
+func _make_light(visual: Node3D) -> void:
+	_lamp.omni_range = LIGHT_REACH
+	_lamp.position = Vector3(0.0, 0.0, -0.15)
+	_lamp.visible = false
+	add_child(_lamp)
+	# A thin skin over the steel.
+	var skin := SurfaceTool.new()
+	skin.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var meshes: Array[Node] = [visual] if visual is MeshInstance3D else visual.find_children("*", "MeshInstance3D", true, false)
+	for node: MeshInstance3D in meshes:
+		var arrays := node.mesh.surface_get_arrays(0)
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var order: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		for i in range(0, order.size(), 3):
+			if maxf(points[order[i]].z, maxf(points[order[i + 1]].z, points[order[i + 2]].z)) < -0.062:
+				for k in 3:
+					skin.add_vertex(points[order[i + k]] + normals[order[i + k]] * 0.0015)
+	_coat.mesh = skin.commit()
+	_coat_paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_coat.material_override = _coat_paint
+	_coat.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_coat.visible = false
+	add_child(_coat)
 
 
 func _on_taken(hand_now: PlayerHand) -> void:

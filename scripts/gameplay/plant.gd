@@ -15,6 +15,10 @@ const CLEARANCE := 0.12
 
 ## Furled and small. It can not be harvested, a cut only knocks. Set by sleep() and wake().
 var is_asleep := false
+## Stands upright in a bed on the farm. Set before it is added.
+var in_bed := false
+## What it does to the player, or null.
+var ability: PlantAbility
 
 ## The rooted shape that stands now. Null while it grows from a seed.
 var stump: SliceMesh
@@ -35,6 +39,8 @@ var _early := 0.15
 var _scale := 1.0
 ## The note it opens with, or -1 for the plain sound of growing back.
 var _note := -1
+## Growing back evenly now, see PlantKind.steady.
+var _steady := false
 
 
 ## The missing part above one cut. It grows out of the middle of that cut.
@@ -67,6 +73,22 @@ func _ready() -> void:
 	_scale = global_basis.get_scale().x
 	if not is_growing():
 		_show_whole()
+	ability = PlantAbility.make(self)
+	if ability != null:
+		add_child(ability)
+		PlantTouch.watch(self)
+		if is_asleep:
+			ability.fell_asleep()
+
+
+## The seeds of this growth.
+func crop() -> LoosePiece.Crop:
+	return _crop
+
+
+## Bursts, and grows again from almost nothing.
+func pop(seconds: float) -> void:
+	start_from_seed(seconds)
 
 
 func is_growing() -> bool:
@@ -91,6 +113,7 @@ func start_from_seed(seconds: float, size := 0.12) -> void:
 	_early_from = size
 	_early = maxf(size, 0.4)
 	_crop = LoosePiece.Crop.new(kind.most_seeds)
+	_steady = false
 	_start_growing(seconds)
 	_process(0.0)
 
@@ -100,6 +123,8 @@ func sleep() -> void:
 	is_asleep = true
 	if is_inside_tree():
 		_show_whole()
+	if ability != null:
+		ability.fell_asleep()
 
 
 ## Opens from its sleeping size in one quick push. Every step of `note` is one up the scale.
@@ -114,12 +139,16 @@ func wake(note := 0) -> void:
 	_collision.shape = solid
 	_early = kind.asleep_size
 	_age = _grow_time - BURST - 0.001
+	if ability != null:
+		ability.woke(BURST)
 
 
 ## Awake at once, for loading a save.
 func show_awake() -> void:
 	is_asleep = false
 	_show_whole()
+	if ability != null:
+		ability.woke(0.0)
 
 
 ## A short shiver in its sleep.
@@ -128,6 +157,14 @@ func twitch() -> void:
 	var size := _visual.scale
 	tween.tween_property(_visual, ^"scale", size * Vector3(0.85, 1.3, 0.85), 0.12).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 	tween.tween_property(_visual, ^"scale", size, 0.7).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_ELASTIC)
+
+
+## Pressed flat by something landing on it, and back up.
+func squash(amount: float) -> void:
+	var tween := create_tween()
+	var size := Vector3.ONE * (kind.asleep_size if is_asleep else 1.0)
+	_visual.scale = size * Vector3(1.0 + amount * 0.4, 1.0 - amount, 1.0 + amount * 0.4)
+	tween.tween_property(_visual, ^"scale", size, 0.6).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_ELASTIC)
 
 
 ## Cuts along a plane in world space. False if it can not be cut right now.
@@ -171,6 +208,8 @@ func _on_sliced(job: PieceManager.Job, velocity: Vector3, swing: int, knife: Kni
 			PieceManager.of(self).do_later(_shape_stump.bind(part))
 		else:
 			loose.append(part)
+	if ability != null:
+		ability.was_cut(job, velocity, swing, knife)
 	var pieces := PieceManager.of(self)
 	pieces.throw(job, global_transform, kind, _crop, Vector3.ZERO, velocity, swing)
 	pieces.cut_effects(job, global_transform, kind, velocity, knife)
@@ -179,7 +218,9 @@ func _on_sliced(job: PieceManager.Job, velocity: Vector3, swing: int, knife: Kni
 	_add_shoot(loose, job.center, up)
 	_early_from = 0.0
 	_early = 0.15
-	_start_growing(kind.regrow_seconds)
+	_steady = kind.steady
+	var missing := 1.0 - stump.aabb().size.y / kind.bounds.size.y if _steady else 1.0
+	_start_growing(kind.regrow_seconds * missing)
 	harvested.emit(kind)
 
 
@@ -252,6 +293,9 @@ func _process(delta: float) -> void:
 	var wait := _grow_time - BURST
 	var was := _age
 	_age += delta
+	if _steady:
+		_grow_evenly()
+		return
 	if _age >= wait:
 		if _in_the_way():
 			# Stay as it is until there is room.
@@ -283,6 +327,21 @@ func _process(delta: float) -> void:
 		shoot.pivot.basis = shoot.facing * Basis.from_scale(Vector3(wide, wide, maxf(tall, 0.02))) * shoot.facing.transposed()
 
 
+## The lowest missing part first, then the next one out of its end.
+func _grow_evenly() -> void:
+	if _age >= _grow_time:
+		_finish_growing()
+		return
+	var deepest := 0
+	for shoot in _shoots:
+		deepest = maxi(deepest, shoot.depth())
+	for shoot in _shoots:
+		shoot.size = clampf(_age / _grow_time * (deepest + 1) - shoot.depth(), 0.0, 1.0)
+		shoot.pivot.visible = shoot.size > 0.005
+		var wide := minf(0.35 + shoot.size * 4.0, 1.0)
+		shoot.pivot.basis = shoot.facing * Basis.from_scale(Vector3(wide, wide, maxf(shoot.size, 0.005))) * shoot.facing.transposed()
+
+
 ## From `from` to 1, past it, and settling back.
 func _spring(from: float, t: float) -> float:
 	return 1.0 + (from - 1.0) * exp(-5.5 * t) * cos(t * 9.5) * (1.0 - t * t * t)
@@ -292,6 +351,8 @@ func _finish_growing() -> void:
 	_show_whole()
 	PieceManager.of(self).juice(global_transform * kind.bounds.get_center(), Vector3.UP, kind.rind_color, 8.0)
 	Sounds.play(self, &"pop", global_position, 0.9, -6.0)
+	if ability != null:
+		ability.grew_back()
 	regrown.emit()
 
 

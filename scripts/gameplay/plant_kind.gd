@@ -30,6 +30,10 @@ const OUTLINE_SHADER := preload("res://shaders/outline.gdshader")
 @export var min_speed := 0.0
 ## Flies to the hand however long the piece is.
 @export var always_flies := false
+## Grows back evenly along its length instead of popping up at the end.
+@export var steady := false
+## Its juice makes the blade shine.
+@export var lights_blade := false
 @export var bed_scale := 1.5
 @export var density := 350.0
 

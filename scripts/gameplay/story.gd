@@ -35,6 +35,9 @@ const HEARTBEAT := 1.2
 const WAIT_ABOVE := 3.0
 const NEAR_GATE := 12.0
 const SAVE_EVERY := 20.0
+## How long the light steps stay out before and after wave 3. This bed brings them out for good.
+const STEPS_STAY: Array[float] = [25.0, 40.0]
+const STEPS_BED := 5
 
 @export var save_path := Save.PATH
 ## Off for tests and pictures that must not touch the player's save.
@@ -68,6 +71,7 @@ var _next_rumble := 0.0
 var _thumped := true
 var _notes := 0
 var _specks: CPUParticles3D
+var _steps: LightSteps
 
 
 func _ready() -> void:
@@ -90,6 +94,8 @@ func _find_world() -> void:
 	_make_beds()
 	_make_hearts()
 	_sort_plants()
+	_steps = LightSteps.new(_world.light_steps)
+	add_child(_steps)
 	_world.entered.connect(func(area: StringName) -> void:
 		if _music() != null:
 			_music().call(&"set_area", area))
@@ -232,6 +238,8 @@ func restore(from: Dictionary) -> void:
 		music.call(&"set_parts_for", waves_done)
 		if _held_back:
 			music.call(&"set_held_back")
+	_steps.stay = STEPS_STAY[1 if waves_done >= 3 else 0]
+	_steps.reset(beds[STEPS_BED].is_full())
 	_breathe(waves_done)
 	_saved = JSON.stringify(state())
 	_draw_lines_later()
@@ -372,6 +380,8 @@ func _send_light(bed: int) -> void:
 					left.erase(plant)
 					plant.wake(note[0])
 					note[0] += 1)
+		if bed == STEPS_BED:
+			line.arrived.connect(_steps.come_out_for_good)
 	line.run()
 
 
@@ -501,6 +511,7 @@ func _on_wave_finished() -> void:
 	_held_back = false
 	hearts[waves_done - 1].set_state(Heart.State.AWAKE)
 	_world.set_awake(LAYERS[waves_done], 1.0)
+	_steps.stay = STEPS_STAY[1 if waves_done >= 3 else 0]
 	if _specks != null:
 		_specks.emitting = false
 	save()

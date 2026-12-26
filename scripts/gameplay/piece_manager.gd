@@ -40,6 +40,9 @@ var _next_slash := 0
 var _next_limit_check := 0.0
 var _chain := 0
 var _last_cut := -INF
+var _breath: Breath
+var _clouds: Array[CPUParticles3D] = []
+var _next_cloud := 0
 
 
 ## A finished part of a cut, ready to show.
@@ -49,7 +52,12 @@ class Part:
 	## Where its middle was in the shape it came from.
 	var offset := Vector3.ZERO
 	var hull: PackedVector3Array
+	## Every triangle, of the rooted part and of big ones.
 	var faces: PackedVector3Array
+	## Longest side of a loose part, in metres.
+	var length := 0.0
+	## A plant's ability or a mover does something else with it than let it drop.
+	var taken := false
 
 
 class Job:
@@ -61,6 +69,8 @@ class Job:
 	var scale := 1.0
 	## Called on the main thread with this job. `parts` is empty if the plane missed.
 	var done: Callable
+	## Loose parts get every triangle too, because one of them goes on carrying the player.
+	var exact := false
 	var parts: Array[Part] = []
 	var center := Vector3.ZERO
 	var area := 0.0
@@ -78,6 +88,8 @@ class Job:
 				if cut.volume * scale * scale * scale < CRUMB_VOLUME:
 					continue
 				PieceManager.make_loose(part, cut, scale)
+				if exact or part.length > LoosePiece.BIG_SIZE:
+					part.faces = part.data.faces()
 			part.mesh = part.data.to_mesh(material)
 			parts.append(part)
 
@@ -87,6 +99,8 @@ static func make_loose(part: Part, from: SliceMesh, scale: float) -> void:
 	part.offset = from.aabb().get_center()
 	part.data = from.transformed(Transform3D(Basis.from_scale(Vector3.ONE * scale), -part.offset * scale))
 	part.hull = part.data.hull_points()
+	var size := part.data.aabb().size
+	part.length = maxf(size.x, maxf(size.y, size.z))
 
 
 ## The manager for this scene tree. Makes one if there is none yet.
@@ -111,6 +125,8 @@ func _ready() -> void:
 		_spare.append(LoosePiece.new())
 	for i in 6:
 		_juice.append(_make_juice())
+	for i in 3:
+		_clouds.append(_make_cloud())
 	for i in 3:
 		_slashes.append(_make_slash())
 
@@ -197,14 +213,20 @@ func _start_batch() -> void:
 
 func _physics_process(delta: float) -> void:
 	clock += delta
+	if not is_instance_valid(_breath):
+		_breath = get_tree().get_first_node_in_group(&"breath")
 	for piece in pieces:
 		if piece.state == LoosePiece.State.HELD:
 			piece.hold -= delta
 			if piece.hold <= 0.0:
 				piece.let_go()
 			continue
-		if piece.gravity_scale < 1.0 and clock - piece.cut_at > LoosePiece.HANG_TIME:
-			piece.gravity_scale = 1.0
+		if piece.state == LoosePiece.State.FREE and not piece.sleeping:
+			# In the warm air they do not fall at all.
+			var floats: bool = _breath != null and _breath.holds(piece.global_position)
+			piece.gravity_scale = 0.0 if floats else (LoosePiece.HANG_GRAVITY if clock - piece.cut_at <= LoosePiece.HANG_TIME else 1.0)
+			if floats:
+				piece.linear_velocity *= 1.0 - 1.5 * delta
 		if piece.state == LoosePiece.State.FREE and not piece.sleeping:
 			var now := piece.linear_velocity
 			var hit := now.distance_to(piece.last_velocity)
@@ -237,11 +259,9 @@ func add_piece(part: Part, kind: PlantKind, at: Transform3D, velocity := Vector3
 
 func recycle(piece: LoosePiece) -> void:
 	pieces.erase(piece)
-	if _building != null:
-		_building.drop(piece)
-	if piece.batch != null:
-		piece.batch.drop(piece)
-		piece.batch = null
+	draw_alone(piece)
+	if piece.mover != null:
+		piece.mover.stop()
 	remove_child(piece)
 	piece.mesh = null
 	piece.data = null
@@ -250,12 +270,21 @@ func recycle(piece: LoosePiece) -> void:
 	_spare.append(piece)
 
 
+## Takes a piece out of the batch that draws it.
+func draw_alone(piece: LoosePiece) -> void:
+	if _building != null:
+		_building.drop(piece)
+	if piece.batch != null:
+		piece.batch.drop(piece)
+		piece.batch = null
+
+
 ## Turns the loose parts of a cut into pieces that slide off along the blade.
 func throw(job: Job, from: Transform3D, kind: PlantKind, crop: LoosePiece.Crop, base: Vector3, blade: Vector3, swing: int) -> void:
 	var normal := (from.basis * job.plane.normal).normalized()
 	var push := blade.limit_length(6.0) * 0.09
 	for part in job.parts:
-		if part.data.root >= 0:
+		if part.data.root >= 0 or part.taken:
 			continue
 		var side := normal if part.data.above else -normal
 		# Heavy pieces lean away slowly, small ones hop.
@@ -293,6 +322,8 @@ func cut_effects(job: Job, from: Transform3D, kind: PlantKind, blade: Vector3, k
 	Sounds.play(self, &"slice", center, 0.8 * Sounds.note(mini(_chain, 12)), 0.0, false)
 	if knife != null:
 		knife.cut_through(width)
+		if kind.lights_blade:
+			knife.light_up(kind.seed_color)
 
 
 ## A few drops in the colour of the inside.
@@ -304,6 +335,49 @@ func juice(at: Vector3, toward: Vector3, color: Color, amount: float) -> void:
 	drops.color = color.srgb_to_linear()
 	drops.amount = roundi(amount)
 	drops.restart()
+
+
+## A soft ball of dust that swells and is gone. `size` 1 is as big as a puff.
+func cloud(at: Vector3, color: Color, size: float) -> void:
+	var dust := _clouds[_next_cloud]
+	_next_cloud = (_next_cloud + 1) % _clouds.size()
+	dust.global_position = at
+	dust.scale = Vector3.ONE * size
+	dust.color = color.lightened(0.25).srgb_to_linear()
+	dust.restart()
+
+
+func _make_cloud() -> CPUParticles3D:
+	var dust := CPUParticles3D.new()
+	var ball := SphereMesh.new()
+	ball.radius = 0.13
+	ball.height = 0.26
+	ball.radial_segments = 10
+	ball.rings = 5
+	ball.material = (_juice[0].mesh as SphereMesh).material
+	dust.mesh = ball
+	dust.amount = 18
+	dust.lifetime = 0.9
+	dust.one_shot = true
+	dust.emitting = false
+	dust.explosiveness = 1.0
+	dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	dust.emission_sphere_radius = 0.25
+	dust.direction = Vector3.UP
+	dust.spread = 180.0
+	dust.initial_velocity_min = 0.8
+	dust.initial_velocity_max = 2.4
+	dust.damping_min = 2.5
+	dust.damping_max = 3.5
+	dust.gravity = Vector3(0, 0.4, 0)
+	var shrink := Curve.new()
+	shrink.add_point(Vector2(0.0, 0.5))
+	shrink.add_point(Vector2(0.2, 1.0))
+	shrink.add_point(Vector2(1.0, 0.0))
+	dust.scale_amount_curve = shrink
+	dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(dust)
+	return dust
 
 
 func _make_juice() -> CPUParticles3D:

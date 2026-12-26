@@ -6,7 +6,7 @@ extends Node3D
 const GROUP := &"sounds"
 const RATE := 22050
 const VOICES := 12
-const NAMES: Array[StringName] = [&"slice", &"pop", &"scoop", &"thud", &"grow", &"ting", &"pluck", &"knock", &"tap", &"stone"]
+const NAMES: Array[StringName] = [&"slice", &"pop", &"scoop", &"thud", &"grow", &"ting", &"pluck", &"knock", &"tap", &"stone", &"boing", &"puff", &"bell"]
 const SCALE: Array[int] = [0, 2, 4, 7, 9]
 
 static var replacements: Dictionary[StringName, AudioStream] = {}
@@ -78,7 +78,7 @@ func _play(sound: StringName, at: Vector3, pitch: float, volume_db: float) -> vo
 static func make(sound: StringName) -> AudioStreamWAV:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = sound.hash()
-	var seconds: float = {&"slice": 0.22, &"pop": 0.14, &"scoop": 0.2, &"thud": 0.2, &"grow": 0.6, &"ting": 0.5, &"pluck": 0.6, &"knock": 0.18, &"tap": 0.35, &"stone": 2.6}[sound]
+	var seconds: float = {&"slice": 0.22, &"pop": 0.14, &"scoop": 0.2, &"thud": 0.2, &"grow": 0.6, &"ting": 0.5, &"pluck": 0.6, &"knock": 0.18, &"tap": 0.35, &"stone": 2.6, &"boing": 0.45, &"puff": 0.45, &"bell": 1.6}[sound]
 	var count := int(seconds * RATE)
 	var bytes := PackedByteArray()
 	bytes.resize(count * 2)
@@ -132,6 +132,18 @@ static func make(sound: StringName) -> AudioStreamWAV:
 				smooth += (noise - smooth) * 0.035
 				smoother += (smooth - smoother) * 0.2
 				out = smoother * (4.2 + 1.6 * sin(TAU * 13.0 * t)) * sin(PI * pow(u, 0.7))
+			&"boing":
+				# A big rubbery skin let go: it dips, jumps up and wobbles out.
+				phase += TAU * (95.0 + 150.0 * minf(t * 9.0, 1.0) + 26.0 * sin(TAU * 13.0 * t) * exp(-t * 5.0)) / RATE
+				out = (sin(phase) + 0.35 * sin(phase * 2.0)) * exp(-t * 8.0) * 0.8
+			&"puff":
+				# A pillow bursting: a soft thump and a long breath.
+				smooth += (noise - smooth) * lerpf(0.35, 0.05, sqrt(u))
+				phase += TAU * lerpf(170.0, 50.0, sqrt(u)) / RATE
+				out = smooth * exp(-t * 7.0) * 1.1 + sin(phase) * exp(-t * 22.0) * 0.5
+			&"bell":
+				# Glass on D, long and soft.
+				out = (sin(TAU * 587.3 * t) + 0.45 * sin(TAU * 587.3 * 2.76 * t) * exp(-t * 5.0) + 0.25 * sin(TAU * 587.3 * 5.4 * t) * exp(-t * 11.0)) * exp(-t * 3.2) * 0.5
 		out *= minf(1.0, minf(i / 40.0, (count - i) / 200.0))
 		bytes.encode_s16(i * 2, int(clampf(out * 0.8, -1.0, 1.0) * 32767.0))
 	var wav := AudioStreamWAV.new()

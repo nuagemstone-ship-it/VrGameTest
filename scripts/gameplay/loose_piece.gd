@@ -2,7 +2,7 @@ class_name LoosePiece
 extends RigidBody3D
 ## One bit of a cut plant. Made and reused by PieceManager; never free it yourself.
 
-enum State { FREE, HELD, TAKEN }
+enum State { FREE, HELD, TAKEN, PLACED }
 
 ## Pieces shorter than this can not be cut again.
 const MIN_CUT_SIZE := 0.12
@@ -36,6 +36,11 @@ var last_velocity := Vector3.ZERO
 var start_velocity := Vector3.ZERO
 var start_spin := Vector3.ZERO
 
+## Moves this piece by code, or null. Then the state is PLACED.
+var mover: PieceMover
+## Where the middle of the shape is in this body. Only a piece that lost a part while it was PLACED has one.
+var shift := Vector3.ZERO
+
 ## Draws this piece together with others, or null while it draws itself.
 var batch: PieceBatch
 
@@ -45,6 +50,10 @@ var mesh: ArrayMesh:
 
 var _visual := MeshInstance3D.new()
 var _collision := CollisionShape3D.new()
+var _hull := ConvexPolygonShape3D.new()
+## Every hollow of the shape. Bodies that fall can not have it.
+var _exact := ConcavePolygonShape3D.new()
+var _has_exact := false
 var _busy := false
 
 
@@ -57,19 +66,23 @@ func _init() -> void:
 	physics_material_override.friction = 0.9
 	physics_material_override.bounce = 0.08
 	# Godot Physics complains about a convex shape without a volume, so it starts as a crumb.
-	var crumb := ConvexPolygonShape3D.new()
-	crumb.points = [Vector3.ZERO, Vector3.RIGHT * 0.01, Vector3.UP * 0.01, Vector3.BACK * 0.01]
-	_collision.shape = crumb
+	_hull.points = [Vector3.ZERO, Vector3.RIGHT * 0.01, Vector3.UP * 0.01, Vector3.BACK * 0.01]
+	_collision.shape = _hull
 	add_child(_visual)
 	add_child(_collision)
 
 
-func fill(part: PieceManager.Part, of_kind: PlantKind) -> void:
+func fill(part: PieceManager.Part, of_kind: PlantKind, shifted := Vector3.ZERO) -> void:
+	shift = shifted
 	kind = of_kind
 	data = part.data
 	mesh = part.mesh
-	(_collision.shape as ConvexPolygonShape3D).points = part.hull
-	var box := (_collision.shape as ConvexPolygonShape3D).points
+	_hull.points = part.hull
+	_has_exact = not part.faces.is_empty()
+	if _has_exact:
+		_exact.set_faces(part.faces)
+	_collision.position = shift
+	var box := part.hull
 	var low := box[0]
 	var high := box[0]
 	for p in box:
@@ -77,12 +90,11 @@ func fill(part: PieceManager.Part, of_kind: PlantKind) -> void:
 		high = high.max(p)
 	var size := high - low
 	length = maxf(size.x, maxf(size.y, size.z))
-	collision_layer = 3 if is_big() else 2
 	mass = clampf(data.volume * kind.density, 0.05, 20.0)
-	_visual.transform = Transform3D.IDENTITY
+	_visual.transform = Transform3D(Basis.IDENTITY, shift)
 	show_itself(true)
 	_busy = false
-	set_state(State.FREE)
+	set_state(state if mover != null else State.FREE)
 
 
 ## Nothing is cutting or moving it.
@@ -111,8 +123,13 @@ func drawn_at() -> Transform3D:
 
 
 ## HELD: hanging still for a moment. TAKEN: something else is moving it, no physics.
+## PLACED: moved by code but solid, to stand on and hold.
 func set_state(to: State) -> void:
 	state = to
+	collision_layer = 3 if to == State.PLACED or is_big() else 2
+	if to == State.PLACED:
+		freeze = true
+	_collision.shape = _exact if to == State.PLACED and _has_exact else _hull
 	freeze = to != State.FREE
 	_collision.disabled = to == State.TAKEN
 
@@ -135,8 +152,9 @@ func cut(plane: Plane, velocity: Vector3, by_swing: int, knife: Knife = null) ->
 	swing = by_swing
 	var job := PieceManager.Job.new()
 	job.data = data
-	job.plane = global_transform.affine_inverse() * plane
+	job.plane = _shape_place().affine_inverse() * plane
 	job.material = kind.material
+	job.exact = mover != null
 	job.done = _on_sliced.bind(velocity, knife)
 	PieceManager.of(self).slice(job)
 	return true
@@ -147,6 +165,19 @@ func _on_sliced(job: PieceManager.Job, velocity: Vector3, knife: Knife) -> void:
 	if job.parts.is_empty() or state == State.TAKEN or not is_inside_tree():
 		return
 	var pieces := PieceManager.of(self)
-	pieces.throw(job, global_transform, kind, crop, linear_velocity, velocity, swing)
-	pieces.cut_effects(job, global_transform, kind, velocity, knife)
-	pieces.recycle(self)
+	var place := _shape_place()
+	var kept := mover.keep(job.parts) if mover != null else null
+	if kept != null:
+		kept.taken = true
+	pieces.throw(job, place, kind, crop, linear_velocity, velocity, swing)
+	pieces.cut_effects(job, place, kind, velocity, knife)
+	if kept == null:
+		pieces.recycle(self)
+		return
+	# Still the same body, so whoever holds it does not notice.
+	pieces.draw_alone(self)
+	fill(kept, kind, shift + kept.offset)
+
+
+func _shape_place() -> Transform3D:
+	return global_transform * Transform3D(Basis.IDENTITY, shift)

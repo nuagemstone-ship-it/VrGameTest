@@ -148,6 +148,7 @@ func _show_rim() -> void:
 func _plant(slot: Slot) -> Plant:
 	slot.plant = Plant.new()
 	slot.plant.kind = slot.kind
+	slot.plant.in_bed = true
 	slot.plant.scale = Vector3.ONE * _plant_scale(slot)
 	slot.plant.position = slot.place - Vector3.UP * minf(0.0, slot.kind.bounds.position.y + 0.05) * slot.plant.scale.x
 	add_child(slot.plant)

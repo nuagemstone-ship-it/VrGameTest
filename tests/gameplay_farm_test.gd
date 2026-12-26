@@ -121,6 +121,7 @@ func _never_misses() -> void:
 			touched += 1
 			var plant := Plant.new()
 			plant.kind = PlantKinds.named(id)
+			plant.in_bed = true
 			_world.add_child(plant)
 			await physics_frame
 			await _swing(Vector3(-away, y, 0.25), Vector3(away, y, 0.25), 3.0 if i % 2 == 0 else 7.0, false)
@@ -403,8 +404,10 @@ func _all_regrow() -> void:
 				grown[plant.kind.id] = clock + before[plant.kind.id]
 	for plant in plants:
 		var id := plant.kind.id
-		_check("%s is whole again after %.0f s (its time is %.0f)" % [id, grown.get(id, -1.0), plant.kind.regrow_seconds],
-				grown.has(id) and absf(grown[id] - plant.kind.regrow_seconds) < 1.0
+		# A vine only grows what is missing.
+		var due := plant.kind.regrow_seconds * (0.65 if plant.kind.steady else 1.0)
+		_check("%s is whole again after %.0f s (its time is %.0f)" % [id, grown.get(id, -1.0), due],
+				grown.has(id) and absf(grown[id] - due) < 1.0
 				and plant._visual.mesh == plant.kind.mesh and plant._shoots.is_empty() and plant._collision.shape == plant.kind.shape)
 		plant.free()
 
