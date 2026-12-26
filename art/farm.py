@@ -294,7 +294,7 @@ def farm_windmill_blades():
 # ---------------------------------------------------------------- tree
 def farm_tree():
     m = Model("farm_tree")
-    trunk = spline([(0, 0, -0.35, 0.56), (0.02, 0, 0.35, 0.40), (0.16, 0.05, 1.15, 0.33), (0.02, 0.12, 1.95, 0.30), (-0.14, 0.05, 2.75, 0.26)], 3)
+    trunk = spline([(0, 0, -0.35, 0.56), (0.02, 0, 0.35, 0.40), (0.16, 0.05, 1.15, 0.33), (0.02, 0.12, 1.95, 0.30), (-0.14, 0.05, 2.75, 0.26)], 8)
     arms = [spline([(0.10, 0.08, 1.40, 0.22), (0.75, 0.25, 1.75, 0.19), (1.45, 0.45, 2.15, 0.16), (1.85, 0.60, 2.75, 0.13)], 3),
             spline([(0.0, 0.10, 1.95, 0.22), (-0.70, -0.25, 2.25, 0.18), (-1.40, -0.55, 2.55, 0.15), (-1.70, -0.60, 3.15, 0.12)], 3),
             spline([(-0.10, 0.06, 2.55, 0.22), (0.10, -0.55, 3.05, 0.18), (0.45, -1.05, 3.45, 0.15), (0.55, -1.15, 3.95, 0.12)], 3),
@@ -305,16 +305,16 @@ def farm_tree():
     def wood(P):
         d = tube(P, trunk, 0.05)
         for r in roots:
-            d = smin(d, tube(P, r, 0.03), 0.16)
+            d = smin(d, tube(P, r, 0.03), 0.30)
         for a in arms:
-            d = smin(d, tube(P, a, 0.03), 0.16)
+            d = smin(d, tube(P, a, 0.03), 0.28)
         for c, r in knobs:
-            d = smin(d, sphere(P, c, r), 0.07)
+            d = smin(d, sphere(P, c, r), 0.20)
         return smax(d, -(P[:, 2] + 0.30), 0.05)
     swirl = lambda P: 0.055 - 0.13 * np.abs(np.sin(2 * np.arctan2(P[:, 1] - 0.05, P[:, 0] - 0.05) + P[:, 2] * 2.3))
     bark = lambda P: np.minimum(swirl(P), 0.55 - ring(P))
-    ends = lambda P: np.max([r * 0.86 - length(P - vec(*c) - vec(c[0], c[1], 0) / np.hypot(c[0], c[1]) * 0.05) for c, r in knobs], 0)
-    m.add_solid(wood, (-2.1, -1.7, -0.5), (2.3, 1.6, 5.0), 0.07, 1500, WOOD, [(bark, WOOD_DARK), (ends, WOOD_LIGHT)])
+    ends = lambda P: np.max([r * 0.86 - length(P - vec(*c) - vec(c[0], c[1], 0) / np.hypot(c[0], c[1]) * 0.07) for c, r in knobs], 0)
+    m.add_solid(wood, (-2.1, -1.7, -0.5), (2.3, 1.6, 5.0), 0.06, 2300, WOOD, [(bark, WOOD_DARK), (ends, WOOD_LIGHT)])
     # broad leaf clouds, flat enough to sit on
     clouds = [((1.75, 0.62, 2.95), 1.15, 0.52), ((-1.68, -0.62, 3.32), 1.20, 0.54), ((0.55, -1.15, 4.12), 1.05, 0.50), ((-0.20, 0.62, 4.88), 1.30, 0.62)]
     for i, (c, r, h) in enumerate(clouds):
@@ -349,13 +349,84 @@ def farm_fence():
     export(m, collision=True)
 
 
+# ---------------------------------------------------------------- dressing: tiny, no collision, no outline needed
+def blade(m, x, y, dx, dy, h, w, colour):
+    """Three-sided leaf, bent once, 10 triangles."""
+    a = np.arange(3) / 3 * 2 * np.pi + np.arctan2(dy, dx + 1e-6)
+    cut = lambda k, z, r: np.stack([x + dx * k + np.cos(a) * r, y + dy * k + np.sin(a) * r, np.full(3, z)], 1)
+    V = np.vstack([cut(0, -0.03, w * 0.8), cut(0.30, h * 0.55, w), [[x + dx, y + dy, h]]])
+    F = np.array([(0, 1, 4), (0, 4, 3), (1, 2, 5), (1, 5, 4), (2, 0, 3), (2, 3, 5), (0, 2, 1), (3, 4, 6), (4, 5, 6), (5, 3, 6)])
+    m.add(V, outward(V, F), rgb(colour), collide=0)
+
+
+def lump(m, c, r, colour, sides=7, squash=1.0, turn=0.0):
+    """Low round shape, closed."""
+    a = np.arange(sides) / sides * 2 * np.pi + turn
+    c = np.array(c, float)
+    rings = [np.stack([np.cos(a) * r * k, np.sin(a) * r * k, np.full(sides, z * r * squash)], 1) for k, z in ((0.86, -0.25), (1.0, 0.25), (0.66, 0.82))]
+    V = np.vstack(rings + [[[0, 0, -0.3 * r * squash]], [[0, 0, r * squash]]]) + c
+    m.add(V, outward(V, grid_faces(3, sides)), rgb(colour), collide=0)
+
+
 def farm_tuft():
-    """Fat grass blades to scatter. No collision."""
     m = Model("farm_tuft")
-    for i, (x, y, dx, dy, h) in enumerate([(0, 0, 0.02, 0.03, 0.30), (0.055, 0.01, 0.11, 0.02, 0.22), (-0.05, 0.02, -0.12, 0.05, 0.24), (0.01, -0.05, 0.0, -0.11, 0.19), (0.03, 0.05, 0.06, 0.10, 0.17)]):
-        path = [(x, y, -0.04, 0.026), (x + dx * 0.35, y + dy * 0.35, h * 0.55, 0.024), (x + dx, y + dy, h, 0.007)]
-        V, F = bar(path, 5, up=(0.9, 0.3, 0.1))
-        m.add(V, F, rgb((GRASS_LIGHT, GRASS, GRASS_DEEP)[i % 3]), collide=0)
+    for i in range(10):
+        a, k = i * 2.4, (i % 5) / 5
+        blade(m, np.cos(a) * 0.03 * (1 + k), np.sin(a) * 0.03 * (1 + k), np.cos(a) * (0.05 + 0.13 * k), np.sin(a) * (0.05 + 0.13 * k), 0.34 - 0.17 * k, 0.020, (GRASS_LIGHT, GRASS_DEEP, "#3fae48")[i % 3])
+    export(m)
+
+
+def farm_tuft_wide():
+    m = Model("farm_tuft_wide")
+    for i in range(14):
+        a = i * 2.4
+        r = 0.045 * np.sqrt(i) * 1.6
+        blade(m, np.cos(a) * r, np.sin(a) * r, np.cos(a) * 0.09, np.sin(a) * 0.09, 0.20 - 0.006 * i, 0.022, (GRASS_DEEP, GRASS_LIGHT, "#3fae48")[i % 3])
+    export(m)
+
+
+def flowers(name, heads, colour, heart):
+    m = Model(name)
+    for i, (x, y, h, r) in enumerate(heads):
+        blade(m, x * 0.5, y * 0.5, x * 0.5, y * 0.5, h + 0.01, 0.010, GRASS_DEEP)
+        # five fat petals as one star, then a round heart
+        a = np.arange(10) / 10 * 2 * np.pi + i
+        k = np.where(np.arange(10) % 2 == 0, 1.0, 0.52) * r
+        V = np.vstack([np.stack([x + np.cos(a) * k, y + np.sin(a) * k, h + k * 0.30], 1), [[x, y, h - 0.014]], [[x, y, h + 0.018]]])
+        F = np.array([t for j in range(10) for t in ((10, (j + 1) % 10, j), (11, j, (j + 1) % 10))])
+        m.add(V, outward(V, F), rgb(colour), collide=0)
+        c, b = np.array([x, y, h + 0.018]), r * 0.30
+        V = c + np.array([(b, 0, 0), (-b * 0.5, b * 0.87, 0), (-b * 0.5, -b * 0.87, 0), (0, 0, b), (0, 0, -b)])
+        F = np.array([(0, 1, 3), (1, 2, 3), (2, 0, 3), (1, 0, 4), (2, 1, 4), (0, 2, 4)])
+        m.add(V, outward(V, F), rgb(heart), collide=0)
+    export(m)
+
+
+def farm_flower_a():
+    flowers("farm_flower_a", [(0, 0, 0.27, 0.075), (0.12, 0.05, 0.19, 0.062), (-0.09, 0.09, 0.21, 0.066)], "#ff5fa8", MUSTARD)
+
+
+def farm_flower_b():
+    flowers("farm_flower_b", [(0, 0, 0.17, 0.055), (0.10, -0.03, 0.12, 0.050), (-0.07, 0.08, 0.13, 0.050), (-0.05, -0.10, 0.10, 0.046)], CREAM, CORAL)
+
+
+def farm_pebbles():
+    m = Model("farm_pebbles")
+    lump(m, (0, 0, 0.0), 0.13, ROCK, 7, 0.62)
+    lump(m, (0.18, 0.05, 0.0), 0.085, ROCK_LIGHT, 6, 0.66, 0.4)
+    lump(m, (-0.05, 0.17, 0.0), 0.065, ROCK_LIGHT, 6, 0.6, 0.9)
+    export(m)
+
+
+def farm_bush():
+    m = Model("farm_bush")
+    lump(m, (0, 0, 0.10), 0.34, GRASS_DEEP, 7, 0.95)
+    lump(m, (0.30, 0.08, 0.06), 0.22, "#3fae48", 6, 0.95, 0.4)
+    lump(m, (-0.24, 0.16, 0.06), 0.24, "#3fae48", 6, 0.9, 0.9)
+    for x, y, z in ((0.10, -0.24, 0.30), (-0.16, -0.10, 0.41), (0.34, 0.02, 0.27)):
+        V = np.vstack([np.eye(3), -np.eye(3)]) * 0.055 + np.array([x, y, z])
+        F = np.array([(0, 1, 2), (1, 3, 2), (3, 4, 2), (4, 0, 2), (1, 0, 5), (3, 1, 5), (4, 3, 5), (0, 4, 5)])
+        m.add(V, outward(V, F), rgb("#ff8a5c"), collide=0)
     export(m)
 
 
@@ -404,5 +475,39 @@ def farm_rock_b():
     boulder("farm_rock_b", [((0, 0, 0.95), (1.05, 0.90, 1.45), 25, 15, 0.86), ((-0.95, 0.35, 0.45), (0.75, 0.70, 0.80), 26, 80, 0.75), ((0.75, -0.65, 0.25), (0.60, 0.55, 0.50), 27, 10, 0.75)], 750)
 
 
+# ---------------------------------------------------------------- where the dressing goes, laid out by hand
+# (name, x, z, turn, scale) in Godot metres; the height comes from the island's own ground.
+DRESSING = """
+tuft_wide -5.6 4.9 10 1.2 | tuft -5.2 5.6 80 1 | flower_a -6.1 5.4 30 1.1 | tuft -6.5 3.2 0 1.1 | flower_b -6.9 4.0 60 1.2 | pebbles -6.9 2.2 20 1.2
+tuft -4.6 -2.4 40 1 | tuft_wide -5.2 -2.9 0 1.2 | flower_b -4.9 -3.6 15 1.1 | pebbles -6.6 -2.1 70 1 | flower_a -7.6 -3.4 0 1.2 | tuft_wide -8.3 -4.0 50 1.3
+tuft 5.0 -2.8 25 1.1 | tuft_wide 5.6 -3.5 80 1.2 | flower_a 5.4 -4.2 10 1.1 | pebbles 4.9 2.1 0 1 | flower_b 7.1 -2.4 45 1.2 | tuft 7.7 -2.0 90 1
+tuft_wide 2.6 9.3 0 1.2 | flower_a 3.2 10.0 35 1.2 | tuft 2.0 11.0 70 1.1 | flower_b -2.6 11.2 20 1.3 | tuft_wide -3.2 12.1 0 1.4 | tuft -1.2 14.2 60 1.2 | flower_a 1.0 14.6 0 1.2 | pebbles -4.0 9.2 40 1.3
+bush -7.0 11.2 0 1.3 | bush -13.8 6.0 120 1.5 | bush -12.4 11.4 60 1.2 | flower_a -6.6 10.0 0 1.2 | tuft_wide -7.6 9.7 30 1.3 | flower_b -13.4 4.6 80 1.2 | tuft -8.0 12.4 10 1.2
+bush 10.6 11.6 40 1.4 | tuft_wide 8.1 11.2 0 1.4 | flower_b 7.6 8.9 25 1.2 | tuft 10.3 8.6 50 1.1 | pebbles 9.7 11.3 0 1.4 | flower_a 11.2 9.2 0 1.2
+bush 14.9 6.6 0 1.4 | tuft 12.3 6.3 20 1.2 | flower_a 14.6 3.6 60 1.2 | pebbles 12.4 3.6 80 1.5 | tuft_wide 14.4 1.2 0 1.4 | bush 14.6 -4.0 90 1.2 | flower_b 13.4 -5.3 0 1.3 | tuft_wide 10.9 -8.4 45 1.4
+bush 6.2 -12.0 10 1.3 | tuft 9.2 -12.4 0 1.2 | flower_a 5.8 -10.6 70 1.3 | pebbles 7.0 -11.9 30 1.4 | tuft_wide 2.6 -11.2 0 1.4 | flower_b 1.4 -12.3 55 1.3 | tuft 0.6 -14.0 0 1.2 | tuft_wide -2.6 -12.0 20 1.3
+bush -9.8 -12.2 0 1.3 | bush -5.3 -12.6 80 1.1 | flower_a -5.6 -9.6 15 1.2 | tuft -8.4 -8.4 0 1.1 | pebbles -9.6 -10.0 60 1.2 | flower_b -9.8 -8.6 0 1.2
+bush -15.2 -4.2 30 1.3 | tuft_wide -12.6 -4.2 0 1.4 | flower_a -12.2 -6.2 40 1.3 | tuft -14.4 -6.6 75 1.2 | pebbles -12.6 -5.6 0 1.3 | tuft -13.6 1.6 0 1.2 | flower_b -14.0 0.4 30 1.3 | tuft_wide -11.8 2.2 60 1.3
+tuft -1.4 10.6 0 1.2 | tuft_wide 0.9 10.7 40 1.2 | flower_b 1.0 9.6 70 1.3 | tuft_wide -3.4 10.3 15 1.3 | flower_a -2.4 13.0 0 1.3 | tuft 3.0 12.6 30 1.3 | tuft_wide 4.4 11.4 0 1.4 | pebbles 1.9 12.9 50 1.3
+flower_b 4.0 8.9 20 1.2 | tuft -4.6 10.9 45 1.2 | flower_a -4.9 12.3 10 1.2 | bush -6.0 13.6 30 1.2 | bush 5.6 14.0 0 1.2 | tuft_wide -1.9 7.4 0 1.1 | tuft 2.2 7.5 60 1.1 | flower_b -3.0 7.6 0 1.1
+tuft 5.2 -0.3 20 1 | tuft_wide 5.9 -1.4 0 1.1 | tuft_wide -7.5 -0.9 80 1.2 | flower_b 0.5 -6.3 0 1.2 | tuft -1.6 -6.6 30 1.1 | tuft_wide 1.9 -5.9 0 1.2 | flower_a -2.4 -8.4 60 1.2 | tuft_wide 7.0 6.0 0 1.2
+"""
+
+
+def write_dressing():
+    """art/farm_dressing.json: [model, x, y, z, turn, scale] in Godot metres."""
+    import json
+    rows = []
+    for item in DRESSING.replace("\n", "|").split("|"):
+        if item.strip():
+            n, x, z, turn, k = item.split()
+            y = float(ground_height(vec(float(x), -float(z), 0)[None])[0])
+            rows.append(["farm_" + n, float(x), round(y - 0.02, 2), float(z), float(turn), float(k)])
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "farm_dressing.json"), "w") as f:
+        f.write("[\n" + ",\n".join(json.dumps(r) for r in rows) + "\n]\n")
+    print(len(rows), "dressing places written")
+
+
 if __name__ == "__main__":
-    run({f.__name__: f for f in (farm_island, farm_house, farm_fence, farm_tuft, farm_bed, farm_tree, farm_windmill, farm_windmill_blades, farm_rock_a, farm_rock_b)})
+    write_dressing()
+    run({f.__name__: f for f in (farm_island, farm_house, farm_fence, farm_tuft, farm_tuft_wide, farm_flower_a, farm_flower_b, farm_pebbles, farm_bush, farm_bed, farm_tree, farm_windmill, farm_windmill_blades, farm_rock_a, farm_rock_b)})
