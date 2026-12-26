@@ -12,7 +12,7 @@ The contract between workers. The director owns this file. If something here doe
 | game-designer | `docs/GAME_PLAN.md`, `docs/PROGRESS.md` |
 
 ## Physics layers
-1 `world` (every surface you can touch, push off, grip and climb), 2 `loose` (cut pieces), 3 `player` (head and body), 4 `holdable` (knife, bag), 5 `sliceable` (standing plants).
+1 `world` (every surface you can touch, push off, grip and climb), 2 `loose` (cut pieces), 3 `player` (head and body), 4 `holdable` (knife), 5 `sliceable` (standing plants).
 Hands collide with layer 1 only. Anything on layer 1 can be gripped. Moving things on layer 1 carry a gripping hand along.
 
 ## Player (movement-coder)
@@ -30,7 +30,7 @@ Hands collide with layer 1 only. Anything on layer 1 can be gripped. Moving thin
 
 ## Holding things
 `scripts/player/holdable.gd`, `class_name Holdable extends Node3D`, written by movement-coder, extended by gameplay-coder.
-- `@export var holster: StringName`: `&"chest"` (knife) or `&"hip"` (bag). The player has these holster points and they follow the body smoothly.
+- `@export var holster: StringName`: `&"chest"` (knife). The holster point follows the body smoothly.
 - Reach a holster and squeeze grip to take the item. Let go and it snaps back to its holster, so nothing is ever lost.
 - A hand holding an item can still push off surfaces, but cannot grip them.
 - Virtual functions: `_on_taken(hand: PlayerHand)`, `_on_stowed()`, `_on_held(hand: PlayerHand, delta: float)` (every physics step while held)
@@ -39,8 +39,13 @@ Hands collide with layer 1 only. Anything on layer 1 can be gripped. Moving thin
 ## Slicing (gameplay-coder)
 - `Slicer.slice(mesh: ArrayMesh, plane: Plane, inside: Material) -> Array[ArrayMesh]`: two closed meshes, or empty if the plane misses.
 - `Plant` (`scripts/gameplay/plant.gd`): a standing crop on layers 1 and 5, made from a `PlantKind` resource (model, inside colour, stump height, regrow seconds, seed/pickup value). What is cut off becomes a `LoosePiece` on layer 2. What is still rooted regrows.
-- `LoosePiece`: a rigid body, sliceable again, scooped by the bag.
-- `Knife` and `Bag` extend `Holdable`.
+- `LoosePiece`: a rigid body, sliceable again, collected by itself.
+- `Knife` extends `Holdable`.
+- `Harvest` (`scripts/gameplay/harvest.gd`), one node in the player's scene tree, made by gameplay-coder. It replaces the bag, and there is no bag anywhere.
+  - A piece not cut again for about 1 s and within about 3 m of the player flies along a curve into the nearest hand that is not holding the knife. Pieces go one after another, each with a pop that rises in pitch and a small haptic tick.
+  - Carried plants show as small glowing seeds circling that wrist, coloured by kind. Generated in code, no model.
+  - Pouring: hold a hand over something in the group `pour_target` (method `accepts(kind: PlantKind) -> int`, `pour(kind: PlantKind) -> void`) and the seeds stream out, no button needed.
+  - `counts: Dictionary`, signals `collected(kind, total)`, `poured(kind, target)`.
 
 ## Models (blender-artist)
 Files are `assets/models/<name>.glb`, metres, -Z forward, origin where it is held or planted. No materials inside: colour is in vertex colours, and Godot adds the toon and outline materials. Models that can be sliced are one closed mesh.

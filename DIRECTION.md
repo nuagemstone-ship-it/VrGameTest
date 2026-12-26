@@ -29,7 +29,7 @@ When the owner corrects something, it goes in the log at the bottom and the rule
 ## Farming
 - A knife with **real mesh slicing**: crops and mushrooms split exactly where the blade passes, and pieces can be cut again. It must feel very satisfying.
 - Plants regrow from the stump that is left.
-- A bag you swipe across the ground to scoop up loose pieces.
+- **No bag.** Cut pieces collect themselves: they tumble for a moment, then fly into your hand in a quick, satisfying stream. What you carry floats as small glowing seeds round your wrist. Hold your hand over a planting bed to pour them out.
 - The limit on loose pieces is found by testing on Quest, not guessed low.
 
 ## Look
