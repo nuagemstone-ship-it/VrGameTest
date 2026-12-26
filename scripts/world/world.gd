@@ -1,0 +1,609 @@
+class_name World
+extends Node3D
+## The whole place: farm, three cave layers and the root chamber, built from the layout tables.
+## Building happens on threads. Wait for `built`, or ask `is_built`.
+
+signal built
+signal area_built(area: StringName)
+## The player went to another area.
+signal entered(area: StringName)
+
+const AREAS := Layout.AREAS
+## `sleeps` on the materials of each area, and `layer` of its WakeWave.
+const LAYERS: Dictionary[StringName, int] = {&"farm": 0, &"layer1": 1, &"layer2": 2, &"layer3": 3, &"root": 4}
+const ASLEEP_LIGHT := Color("#5a6b8c")
+const ASLEEP_ENERGY := 0.2
+const MOST_LIGHTS := 4
+## The stepping ledges inside the farm's hole still belong to the farm.
+const FARM_ENDS := -1.5
+
+## Longest edges allowed in the coarser versions of the scenery, metres.
+const COARSE: Array[float] = [0.16, 0.42, 1.1]
+## Lower takes the coarser versions sooner.
+const COARSE_SOON := 0.05
+## Models with more triangles than this stay a mesh of their own, so each can be coarse by itself.
+const BIG := 5000
+## Areas further away than this are drawn without outlines, metres up or down.
+const LINES_REACH := 9.0
+## From deeper than this the hole shows only sky, petals and the island itself.
+const FARM_SEEN := -12.0
+
+## Strength of the cave lights. They colour the air, while FarmSky's fill light shapes the rock.
+@export var light_strength := 1.0
+## Put the player at START and hold them until the ground is there.
+@export var place_player := true
+
+var is_built := false
+## Area the player is in now.
+var here: StringName = &"farm"
+var gates: Array[Gate] = []
+var light_steps: Array[Slider3D] = []
+var trees: Array[Node3D] = []
+var sails: Sails
+
+var _areas: Dictionary[StringName, Area] = {}
+var _items: Dictionary[StringName, Node3D] = {}
+var _tasks: Array[int] = []
+var _held: Node
+var _tree_faces := PackedVector3Array()
+var _look_again := 0.0
+
+
+## One finished area, made on a thread and then added to the scene.
+class Area:
+	var name: StringName
+	var root := Node3D.new()
+	## The merged scenery in a few pieces, and things that are only shown near the player.
+	var scenery := Node3D.new()
+	var things := Node3D.new()
+	var items: Dictionary[StringName, Node3D] = {}
+	var lights: Array[OmniLight3D] = []
+	var gate: Gate
+	var triangles := 0
+	var paint: ShaderMaterial
+	## The same without the outline.
+	var plain: ShaderMaterial
+	var lines: ShaderMaterial
+	var has_lines := true
+	## Sails and trees: drawn by themselves, outside of `things`.
+	var lonely: Array[Node3D] = []
+	var awake := 0.0
+	var _solids: Dictionary[String, ConcavePolygonShape3D] = {}
+	var _heaps: Dictionary[String, Heap] = {}
+
+
+## Models that become one mesh.
+class Heap:
+	var points := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	## One list of triangles for near, then one for each of COARSE.
+	var orders: Array[PackedInt32Array] = []
+
+	func _init() -> void:
+		orders.resize(1 + COARSE.size())
+
+
+func _ready() -> void:
+	add_to_group(&"world")
+	for i in 4:
+		gates.append(null)
+	if place_player:
+		_hold_player.call_deferred()
+	var models := {}
+	for name in AREAS:
+		for row in Layout.items(name):
+			if WorldPlants.is_plant(row.model):
+				models[row.model] = true
+	for model: String in models:
+		WorldPlants.prepare(model)
+		await get_tree().process_frame
+	for name in AREAS:
+		_tasks.append(WorkerThreadPool.add_task(_build.bind(name), false, "build " + name))
+
+
+func _exit_tree() -> void:
+	for task in _tasks:
+		WorkerThreadPool.wait_for_task_completion(task)
+	_tasks.clear()
+
+
+## Finds anything in the layout by its id: M7, BED3, C1, HEART2, START.
+func item(id: StringName) -> Node3D:
+	return _items.get(id)
+
+
+static func area_of(y: float) -> StringName:
+	if y > FARM_ENDS:
+		return &"farm"
+	for i in range(1, AREAS.size() - 1):
+		if y > float(Layout.area(AREAS[i]).bottom):
+			return AREAS[i]
+	return &"root"
+
+
+func has_area(area: StringName) -> bool:
+	return _areas.has(area)
+
+
+## Makes the solid shape of a tree fit its new size.
+func resize_tree(tree: Node3D, size: float) -> void:
+	var solid: CollisionShape3D = tree.get_child(0)
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(Transform3D(Basis.from_scale(tree.get_meta(&"tree") * size), Vector3.ZERO) * _tree_faces)
+	solid.shape = shape
+
+
+## The materials of an area's scenery, petals and light steps: with and without outlines.
+func paints(area: StringName) -> Array[ShaderMaterial]:
+	return [_areas[area].paint, _areas[area].plain]
+
+
+## The cave lights of an area: 0 asleep, 1 awake.
+func set_awake(area: StringName, amount: float) -> void:
+	var place := _areas[area]
+	place.awake = amount
+	var colors: Array = Layout.area(area).colors
+	for i in place.lights.size():
+		var full: float = Layout.area(area).lights[i].energy
+		place.lights[i].light_energy = light_strength * full * lerpf(ASLEEP_ENERGY, 1.0, amount)
+		place.lights[i].light_color = ASLEEP_LIGHT.lerp(Color(colors[i]), amount)
+
+
+func awake(area: StringName) -> float:
+	return _areas[area].awake if _areas.has(area) else 0.0
+
+
+## Triangles in the merged scenery of an area.
+func triangles(area: StringName) -> int:
+	return _areas[area].triangles
+
+
+# --- Near and far ---
+
+func _process(delta: float) -> void:
+	var eye := _eye()
+	var now := area_of(eye.y)
+	_look_again -= delta
+	if now == here and _look_again > 0.0:
+		return
+	_look_again = 0.2
+	if now != here:
+		here = now
+		entered.emit(now)
+	_show_near(eye)
+
+
+func _eye() -> Vector3:
+	var camera := get_viewport().get_camera_3d()
+	return camera.global_position if camera != null else Vector3.ZERO
+
+
+## Plants and other things show in this area and the ones next to it. Scenery shows further, but never
+## through a closed gate.
+func _show_near(eye: Vector3) -> void:
+	var mine := AREAS.find(here)
+	# From the grass you only see down the hole when you are near it or high up.
+	var over_hole := gates[0] != null and eye.y > 0.62 * (Vector2(eye.x, eye.z).length() - gates[0].reach())
+	var lights: Array[OmniLight3D] = []
+	for i in AREAS.size():
+		var area: Area = _areas.get(AREAS[i])
+		if area == null:
+			continue
+		var clear := mine > 0 or i == 0 or over_hole
+		for g in range(mini(i, mine), maxi(i, mine)):
+			clear = clear and gates[g] != null and gates[g].is_open
+		var near := absi(i - mine) <= 1
+		area.scenery.visible = clear
+		area.things.visible = clear and near
+		if i == 0:
+			for part: Node3D in area.scenery.get_children() + area.lonely:
+				part.visible = part.name == &"Ground" or eye.y > FARM_SEEN
+		if area.gate != null:
+			area.gate.visible = clear or near
+		var above := eye.y - float(Layout.area(area.name).top)
+		var below := float(Layout.area(area.name).bottom) - eye.y
+		_draw_lines(area, maxf(above, below) < LINES_REACH)
+		for light in area.lights:
+			light.visible = false
+			if clear:
+				lights.append(light)
+	lights.sort_custom(func(a: OmniLight3D, b: OmniLight3D) -> bool:
+		return eye.distance_squared_to(a.global_position) < eye.distance_squared_to(b.global_position))
+	for light in lights.slice(0, MOST_LIGHTS):
+		light.visible = true
+
+
+func _draw_lines(area: Area, on: bool) -> void:
+	if on != area.has_lines:
+		area.has_lines = on
+		for paint: ShaderMaterial in [area.paint] + WorldPlants.paints(area.name):
+			paint.next_pass = area.lines if on else null
+
+
+# --- Building ---
+
+## Runs on a thread. Nothing here may touch the scene tree.
+func _build(name: StringName) -> void:
+	var area := Area.new()
+	area.name = name
+	area.root.name = String(name).to_pascal_case()
+	area.things.name = "Things"
+	area.scenery.name = "Scenery"
+	area.root.add_child(area.scenery)
+	area.root.add_child(area.things)
+	area.paint = _make_paint(name)
+	area.lines = ShaderMaterial.new()
+	area.lines.shader = load("res://shaders/outline.gdshader")
+	area.paint.next_pass = area.lines
+	area.plain = _make_paint(name)
+	for row in Layout.items(name):
+		_make(area, row)
+	_finish_crowds(area)
+	for small in Layout.dressing(name):
+		_collect(_heap(area, "Dressing"), WorldModels.find(small.model, name), small.place)
+	_merge(area)
+	var shadows := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if name == &"farm" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for drawn: GeometryInstance3D in area.root.find_children("*", "GeometryInstance3D", true, false):
+		drawn.cast_shadow = shadows if not drawn.get_meta(&"no_shadow", false) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		drawn.layers = 1 if name == &"farm" else 2
+	for lamp: Dictionary in Layout.area(name).lights:
+		var light := OmniLight3D.new()
+		light.position = Layout.vector(lamp.at)
+		light.omni_range = lamp.range
+		light.omni_attenuation = 0.6
+		light.light_specular = 0.0
+		area.lights.append(light)
+		area.root.add_child(light)
+	_add.call_deferred(area)
+
+
+func _add(area: Area) -> void:
+	_areas[area.name] = area
+	_items.merge(area.items)
+	if area.gate != null:
+		gates[area.gate.number] = area.gate
+	for id in area.items:
+		var node := area.items[id]
+		if node is Sails:
+			sails = node
+		elif String(id).begins_with("X"):
+			light_steps.append(node)
+		elif node.has_meta(&"tree"):
+			trees.append(node)
+	add_child(area.root)
+	set_awake(area.name, 0.0)
+	area_built.emit(area.name)
+	if area.name == &"farm":
+		_tree_faces = WorldModels.find("farm_tree", &"farm").faces
+		_free_player()
+	if _areas.size() == AREAS.size():
+		is_built = true
+		for task in _tasks:
+			WorkerThreadPool.wait_for_task_completion(task)
+		_tasks.clear()
+		WorldModels.forget()
+		built.emit()
+
+
+func _make(area: Area, row: Layout.Item) -> void:
+	var node: Node3D
+	var model := row.model
+	if model == "player":
+		node = Node3D.new()
+		node.transform = _place(row)
+		area.root.add_child(node)
+	elif model.begins_with("glow sphere"):
+		node = _heart(Color(Layout.area(area.name).colors[0]))
+		node.transform = _place(row)
+		area.things.add_child(node)
+	elif row.id == &"CROWN":
+		node = _crown(area, row)
+		node.transform = _place(row)
+		area.things.add_child(node)
+	elif WorldPlants.is_plant(model):
+		node = _plant(area, row)
+		node.transform = _place(row) * _pose(area, row)
+		area.things.add_child(node)
+	elif model == "cave_petal":
+		_petal(area, row)
+		return
+	elif model == "farm_bed" or (area.name == &"layer3" and row.id.begins_with("X")):
+		node = _slider(area, row)
+		area.things.add_child(node)
+	elif model == "farm_windmill_blades":
+		node = Sails.new()
+		area.lonely.append(node)
+		_fill(area, node, row, true)
+		node.transform = _place(row)
+		area.root.add_child(node)
+	elif model == "farm_tree":
+		# Trees fill out later, so they are not merged. The meta is the size in the plan.
+		node = StaticBody3D.new()
+		_fill(area, node, row, true)
+		node.set_meta(&"tree", row.scale)
+		area.lonely.append(node)
+		node.transform = _place(row)
+		area.root.add_child(node)
+	else:
+		node = StaticBody3D.new()
+		_fill(area, node, row, false)
+		node.transform = _place(row)
+		var drawn := WorldModels.find(model, area.name)
+		_collect(_heap(area, _heap_of(area, row, drawn)), drawn, node.transform * _pose(area, row))
+		area.root.add_child(node)
+	node.name = row.id
+	area.items[row.id] = node
+
+
+## Where the row is and which way it faces, without its size.
+static func _place(row: Layout.Item) -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, deg_to_rad(row.turn)), row.at)
+
+
+static func _size(row: Layout.Item) -> Vector3:
+	if row.wide > 0.0:
+		return Vector3.ONE * (row.wide / WorldModels.kit("wide", row.model))
+	if row.tall > 0.0:
+		return Vector3.ONE * (row.tall / WorldModels.kit("tall", row.model))
+	return row.scale
+
+
+## How the model lies inside its place. Models are made standing or hanging at their origin.
+static func _pose(area: Area, row: Layout.Item) -> Transform3D:
+	var size := Transform3D(Basis.from_scale(_size(row)), Vector3.ZERO)
+	var middle := Transform3D(Basis.IDENTITY, Vector3(0, -WorldModels.kit("middle", row.model), 0))
+	var id := String(row.id)
+	match row.model:
+		"cave_root":
+			if id.begins_with("B"):
+				# A bar along -Z with its middle here. B6 points down towards the heart ledge.
+				var dip := deg_to_rad(-40.0) if id == "B6" else 0.0
+				return Transform3D(Basis(Vector3.RIGHT, dip) * Basis(Vector3.RIGHT, PI / 2), Vector3.ZERO) * size * middle
+		"cave_crystal":
+			if area.name == &"layer3":
+				# Lying down with the tip to the centre, the middle here.
+				return Transform3D(Basis(Vector3.RIGHT, -PI / 2), Vector3.ZERO) * size * middle
+			# Glow accents grow out of the wall, upwards.
+			return Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-50.0)), Vector3.ZERO) * size
+		"mushroom_puff":
+			return Transform3D(Basis(Vector3.RIGHT, -PI / 2), Vector3.ZERO) * size
+		"crop_spiral":
+			# Upside down at the end of its 4.6 m stem.
+			return Transform3D(Basis(Vector3.BACK, PI), Vector3(0, -4.6, 0)) * size
+	return size
+
+
+## Gives a body the solid shape of its model, and its own mesh if it is drawn by itself.
+func _fill(area: Area, body: CollisionObject3D, row: Layout.Item, drawn: bool) -> void:
+	body.collision_layer = 1
+	body.collision_mask = 0
+	body.set_meta(&"surface", WorldModels.surface(row.model))
+	var pose := _pose(area, row)
+	var solid := CollisionShape3D.new()
+	solid.shape = _solid(area, row.model, pose)
+	body.add_child(solid)
+	if drawn:
+		var visual := MeshInstance3D.new()
+		visual.name = "Visual"
+		visual.mesh = WorldModels.find(row.model, area.name).mesh
+		visual.transform = pose
+		visual.material_override = area.paint
+		body.add_child(visual)
+		area.triangles += _count(visual.mesh)
+
+
+func _solid(area: Area, model: String, pose: Transform3D) -> ConcavePolygonShape3D:
+	var key := model + str(pose)
+	if not area._solids.has(key):
+		var shape := ConcavePolygonShape3D.new()
+		shape.set_faces(pose * WorldModels.find(model, area.name).faces)
+		area._solids[key] = shape
+	return area._solids[key]
+
+
+func _petal(area: Area, row: Layout.Item) -> void:
+	if area.gate == null:
+		area.gate = Gate.new()
+		area.gate.number = maxi(LAYERS[area.name] - 1, 0)
+		area.gate.name = "Gate%d" % area.gate.number
+		area.root.add_child(area.gate)
+	var petal := Mover.new()
+	petal.name = row.id
+	_fill(area, petal, row, false)
+	area.gate.add_petal(petal, _place(row))
+	area.items[row.id] = petal
+
+
+## Light steps hide in the wall. Beds wait in the ground, all but the first one and the knots.
+func _slider(area: Area, row: Layout.Item) -> Slider3D:
+	var slider := Slider3D.new()
+	var is_step := row.model == "cave_crystal"
+	_fill(area, slider, row, not is_step)
+	slider.out_place = _place(row)
+	slider.transform = slider.out_place
+	if is_step:
+		slider.hide_by = slider.out_place.basis.z * 1.2
+		slider.slide_in(0.0)
+	else:
+		slider.hide_by = Vector3.DOWN * 0.7 * row.scale.y
+		slider.vanish = true
+		if row.id != &"BED0" and area.name == &"farm":
+			slider.slide_in(0.0)
+	return slider
+
+
+func _plant(area: Area, row: Layout.Item) -> Node3D:
+	var plant := WorldPlants.make(row.model, area.name, LAYERS[area.name], row.copies)
+	if plant == null:
+		plant = StaticBody3D.new()
+		plant.collision_layer = 1 | 16
+		plant.collision_mask = 0
+		for i in row.copies:
+			var model := WorldModels.find(row.model, area.name)
+			var visual := MeshInstance3D.new()
+			visual.mesh = model.mesh
+			visual.material_override = area.paint
+			visual.position.y = model.mesh.get_aabb().position.y * i
+			plant.add_child(visual)
+			var solid := CollisionShape3D.new()
+			solid.shape = _solid(area, row.model, Transform3D.IDENTITY)
+			solid.position = visual.position
+			plant.add_child(solid)
+	plant.set_meta(&"layout_note", row.note)
+	return plant
+
+
+## The lift on top of the root: a closed bud, and the wide cap it opens into.
+func _crown(area: Area, row: Layout.Item) -> Mover:
+	var crown := Mover.new()
+	_fill(area, crown, row, true)
+	var open: MeshInstance3D = crown.get_node("Visual")
+	open.name = "Open"
+	open.visible = false
+	if WorldModels.path_of("cave_crown_bud", area.name) != "":
+		var bud := MeshInstance3D.new()
+		bud.name = "Bud"
+		bud.mesh = WorldModels.find("cave_crown_bud", area.name).mesh
+		bud.material_override = area.paint
+		crown.add_child(bud)
+		(crown.get_child(0) as CollisionShape3D).shape = _solid(area, "cave_crown_bud", Transform3D.IDENTITY)
+		crown.set_meta(&"open_shape", _solid(area, row.model, _pose(area, row)))
+	else:
+		open.visible = true
+	return crown
+
+
+static func _heart(color: Color) -> MeshInstance3D:
+	var ball := SphereMesh.new()
+	ball.radius = 0.3
+	ball.height = 0.6
+	ball.radial_segments = 24
+	ball.rings = 12
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.albedo_color = color.lightened(0.45)
+	ball.material = glow
+	var heart := MeshInstance3D.new()
+	heart.mesh = ball
+	return heart
+
+
+func _finish_crowds(area: Area) -> void:
+	var steps: Array[Mover] = []
+	for id in area.items:
+		if area.items[id] is Slider3D and id.begins_with("X"):
+			steps.append(area.items[id])
+	if not steps.is_empty():
+		_crowd(area, area.things, steps, "X1")
+	if area.gate != null:
+		_crowd(area, area.gate, area.gate.petals, String(area.gate.petals[0].name))
+
+
+func _crowd(area: Area, parent: Node3D, movers: Array[Mover], first: String) -> void:
+	for row in Layout.items(area.name):
+		if row.id == first:
+			var crowd := MoverCrowd.new()
+			crowd.name = "Crowd"
+			var mesh := WorldModels.find(row.model, area.name).mesh
+			crowd.lod_bias = COARSE_SOON
+			crowd.draw(movers, mesh, area.paint, _pose(area, row))
+			parent.add_child(crowd)
+			area.triangles += _count(mesh) * movers.size()
+
+
+static func _count(mesh: Mesh) -> int:
+	@warning_ignore("integer_division")
+	return (mesh as ArrayMesh).surface_get_array_index_len(0) / 3
+
+
+## Upper and lower half are separate, and so is every big model, because the far ones are drawn coarser.
+static func _heap_of(area: Area, row: Layout.Item, model: WorldModels.Model) -> String:
+	if row.model == "farm_island":
+		return "Ground"
+	if area.name != &"farm" and (model.arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size() > BIG * 3:
+		return String(row.id)
+	var middle := (float(Layout.area(area.name).top) + float(Layout.area(area.name).bottom)) * 0.5
+	return "Low" if row.at.y < middle and area.name != &"farm" else "High"
+
+
+static func _heap(area: Area, which: String) -> Heap:
+	return area._heaps.get_or_add(which, Heap.new())
+
+
+## Adds a model to a heap.
+static func _collect(heap: Heap, model: WorldModels.Model, at: Transform3D) -> void:
+	var start := heap.points.size()
+	heap.points.append_array(at * (model.arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array))
+	heap.colors.append_array(model.arrays[Mesh.ARRAY_COLOR])
+	var normals: PackedVector3Array = model.arrays[Mesh.ARRAY_NORMAL]
+	var size := at.basis.get_scale()
+	if is_equal_approx(size.x, size.y) and is_equal_approx(size.y, size.z):
+		heap.normals.append_array(Transform3D(at.basis.orthonormalized(), Vector3.ZERO) * normals)
+	else:
+		var turn := at.basis.inverse().transposed()
+		for n in normals:
+			heap.normals.append((turn * n).normalized())
+	for k in heap.orders.size():
+		var from: PackedInt32Array = model.arrays[Mesh.ARRAY_INDEX] if k == 0 else WorldModels.order_for(model, COARSE[k - 1] / size.x)
+		var order := heap.orders[k]
+		var next := order.size()
+		order.resize(next + from.size())
+		for i in from:
+			order[next] = i + start
+			next += 1
+		heap.orders[k] = order
+
+
+static func _merge(area: Area) -> void:
+	for which in area._heaps:
+		var heap := area._heaps[which]
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = heap.points
+		arrays[Mesh.ARRAY_NORMAL] = heap.normals
+		arrays[Mesh.ARRAY_COLOR] = heap.colors
+		arrays[Mesh.ARRAY_INDEX] = heap.orders[0]
+		var coarse := {}
+		for k in COARSE.size():
+			if heap.orders[k + 1].size() < heap.orders[k].size():
+				coarse[COARSE[k]] = heap.orders[k + 1]
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], coarse)
+		var drawn := MeshInstance3D.new()
+		drawn.name = which
+		drawn.mesh = mesh
+		drawn.lod_bias = COARSE_SOON
+		# Dressing is too small and fine for outlines and shadows. The ground only catches shadows.
+		drawn.material_override = area.plain if which == "Dressing" else area.paint
+		drawn.set_meta(&"no_shadow", which == "Dressing" or which == "Ground")
+		area.scenery.add_child(drawn)
+		@warning_ignore("integer_division")
+		area.triangles += heap.orders[0].size() / 3
+	area._heaps.clear()
+
+
+func _make_paint(area: StringName) -> ShaderMaterial:
+	var out := ShaderMaterial.new()
+	# The farm shader builds on the shared toon file. Without it, plain toon does.
+	var farm := area == &"farm" and ResourceLoader.exists("res://shaders/toon.gdshaderinc")
+	out.shader = load("res://scenes/world/farm.gdshader" if farm else "res://shaders/toon.gdshader")
+	out.set_shader_parameter(&"sleeps", LAYERS[area])
+	return out
+
+
+# --- The player ---
+
+## No ground yet: keep the player from falling.
+func _hold_player() -> void:
+	_held = get_tree().get_first_node_in_group(&"player")
+	if _held != null and not _areas.has(&"farm"):
+		_held.set_physics_process(false)
+
+
+func _free_player() -> void:
+	if _held != null:
+		_held.set_physics_process(true)
+		if _held.has_method(&"teleport"):
+			_held.call(&"teleport", item(&"START").global_transform)
+	_held = null
