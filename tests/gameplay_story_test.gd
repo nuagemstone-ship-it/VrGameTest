@@ -16,6 +16,10 @@ func _init() -> void:
 
 
 func _run() -> void:
+	# The music goes by real time and this runs faster, so the story uses its own clock here.
+	var music := root.get_node_or_null(^"Music")
+	if music != null:
+		music.free()
 	DirAccess.remove_absolute(FILE)
 	_world = load("res://scenes/world/world.tscn").instantiate()
 	root.add_child(_world)

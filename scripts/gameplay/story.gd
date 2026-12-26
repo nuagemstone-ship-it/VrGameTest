@@ -134,6 +134,10 @@ func _find_world() -> void:
 	_world.entered.connect(func(area: StringName) -> void:
 		if _music() != null:
 			_music().call(&"set_area", area))
+	if _music() != null:
+		_music().connect(&"beat", func(_n: int) -> void:
+			if _held_back:
+				_heartbeat())
 	restore(Save.read(save_path) if saves else {})
 	is_ready = true
 	set_process(true)
@@ -714,7 +718,7 @@ func _gather_specks(heart: Heart) -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
-	if _held_back and _time >= _next_beat and (wave_now == 0 or beat_time() < -BUILD[wave_now]):
+	if _held_back and _music() == null and _time >= _next_beat and (wave_now == 0 or beat_time() < -BUILD[wave_now]):
 		_next_beat = maxf(_next_beat + HEARTBEAT, _time)
 		_heartbeat()
 	if _waiting_line >= 0 and _is_near(_gate_middle(BEDS[_waiting_line].gate)):
