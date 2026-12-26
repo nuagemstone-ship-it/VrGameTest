@@ -5,23 +5,30 @@ extends Node3D
 ## something in the group `pour_target` and the seeds stream out.
 ##
 ## A pour target has accepts(kind) -> int, how many more it wants, and pour(kind). It may also
-## have is_over(point) -> bool and pour_point() -> Vector3 to say where it is.
+## have is_over(point) -> bool and pour_point(kind) -> Vector3 to say where it is.
 
 signal collected(kind: PlantKind, total: int)
 signal poured(kind: PlantKind, target: Node3D)
+## Now carrying enough of a kind for every open spot that wants it.
+signal ring_closed(kind: PlantKind)
 
 const GROUP := &"harvest"
 const TARGET_GROUP := &"pour_target"
-const SHOWN := 28
-const NOTES: Array[int] = [0, 2, 4, 7, 9]
+const SHOWN_PER_KIND := 12
+const SHOWN := 36
+## Seeds lean towards a bed that wants them from this far.
+const LEAN_REACH := 1.5
 
 ## Seconds a piece must be left uncut before it is collected.
 @export var wait := 1.0
-## Pieces further from the player's head than this stay where they are.
-@export var reach := 3.0
+## Pieces further from the player's head than this stay where they are. Wide enough for a whole
+## area, because every piece you cut comes to you.
+@export var reach := 60.0
+## Seconds a piece is in the air.
+@export var flight_time := 0.35
 ## Seconds between two pieces. A big pile goes faster.
-@export var gap := 0.075
-@export var pour_gap := 0.07
+@export var gap := 0.06
+@export var pour_gap := 0.1
 ## Middle of the ring of seeds, in the hand's space. The hand points along -Z.
 @export var wrist := Vector3(0.0, 0.0, 0.07)
 
@@ -41,7 +48,10 @@ var _time := 0.0
 var _home: Node3D
 var _ring := Vector3.ZERO
 var _show := MultiMeshInstance3D.new()
-var _shown_kinds: Array[PlantKind] = []
+## Kinds with enough for every open spot. Their seeds form an even ring.
+var _ringed: Dictionary[StringName, bool] = {}
+var _lean := Vector3.ZERO
+var _pour_streak := 0
 
 
 ## A piece on its way to the hand.
@@ -51,7 +61,6 @@ class Flight:
 	var from: Vector3
 	var lift: Vector3
 	var spin: Vector3
-	var length := 0.4
 	var time := 0.0
 
 
@@ -79,7 +88,7 @@ func _ready() -> void:
 	_show.multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	_show.multimesh.use_colors = true
 	_show.multimesh.mesh = ball
-	_show.multimesh.instance_count = SHOWN * 2
+	_show.multimesh.instance_count = SHOWN + 16
 	_show.multimesh.visible_instance_count = 0
 	_show.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Always near the player, so there is no point in working out its size.
@@ -101,13 +110,13 @@ func set_counts(saved: Dictionary, kinds: Dictionary[StringName, PlantKind]) -> 
 		if kinds.has(StringName(id)) and int(saved[id]) > 0:
 			counts[StringName(id)] = int(saved[id])
 			_kinds[StringName(id)] = kinds[StringName(id)]
-	_refresh()
+	_check_rings()
 
 
 ## Sends a piece to the hand now, however far away it is.
 func take(piece: LoosePiece) -> bool:
 	var hand := _free_hand(piece.global_position)
-	if hand == null or not piece.is_idle():
+	if hand == null or not piece.is_idle() or piece.is_big():
 		return false
 	piece.set_state(LoosePiece.State.TAKEN)
 	var flight := Flight.new()
@@ -116,9 +125,8 @@ func take(piece: LoosePiece) -> bool:
 	flight.from = piece.global_position
 	var way := hand.global_position - flight.from
 	var side := way.cross(Vector3.UP).normalized() * (0.16 if _streak % 2 == 0 else -0.16)
-	flight.lift = flight.from + way * 0.25 + Vector3.UP * (0.3 + way.length() * 0.1) + side * way.length()
+	flight.lift = flight.from + way * 0.25 + Vector3.UP * (0.3 + minf(way.length(), 6.0) * 0.1) + side * minf(way.length(), 4.0)
 	flight.spin = Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * 16.0
-	flight.length = clampf(0.3 + way.length() * 0.06, 0.3, 0.8)
 	_flights.append(flight)
 	return true
 
@@ -173,17 +181,17 @@ func _collect(player: Node, delta: float) -> void:
 	var ready_count := 0
 	# Oldest first.
 	for piece in pieces.pieces:
-		if piece.is_idle() and pieces.clock - piece.cut_at >= wait and piece.global_position.distance_to(center) <= reach:
+		if piece.is_idle() and not piece.is_big() and pieces.clock - piece.cut_at >= wait and piece.global_position.distance_to(center) <= reach:
 			ready_count += 1
 			if next == null:
 				next = piece
 	if next != null and take(next):
-		_next_launch = clampf(1.6 / ready_count, 0.025, gap)
+		_next_launch = clampf(1.6 / ready_count, 0.02, gap)
 
 
 func _move_pieces(delta: float) -> void:
 	for flight: Flight in _flights.duplicate():
-		flight.time += delta / flight.length
+		flight.time += delta / flight_time
 		var piece := flight.piece
 		if flight.time >= 1.0:
 			_flights.erase(flight)
@@ -200,51 +208,94 @@ func _move_pieces(delta: float) -> void:
 
 func _arrive(flight: Flight) -> void:
 	var kind := flight.piece.kind
-	var worth := flight.piece.worth
+	var crop := flight.piece.crop
+	# The first pieces of a plant to arrive carry its seeds. The rest come along for fun.
+	var is_seed := flight.piece.has_seed()
 	PieceManager.of(self).recycle(flight.piece)
 	_home = flight.hand
-	# Pops climb a five-note scale while the stream keeps coming.
-	var step := mini(_streak, 14)
-	@warning_ignore("integer_division")
-	var note := NOTES[step % 5] + 12 * (step / 5)
-	Sounds.play(self, &"pop", _home.global_position, 0.75 * pow(2.0, note / 12.0), -4.0 if worth > 0 else -10.0, false)
+	# Pops climb the scale while the stream keeps coming.
+	Sounds.play(self, &"pop", _home.global_position, 0.75 * Sounds.note(mini(_streak, 14)), -4.0 if is_seed else -10.0, false)
 	_streak += 1
 	_streak_left = 0.7
 	_pulse_size = 1.0
-	if _home.has_method(&"pulse"):
-		_home.call(&"pulse", 0.4 if worth > 0 else 0.2, 0.015)
-	if worth > 0:
-		_kinds[kind.id] = kind
-		counts[kind.id] = counts.get(kind.id, 0) + worth
-		_refresh()
+	_tick(_home, 0.4 if is_seed else 0.2, 0.015)
+	if is_seed:
+		crop.seeds_left -= 1
+		_add(kind)
 		collected.emit(kind, counts[kind.id])
+		_check_rings()
+
+
+func _add(kind: PlantKind) -> void:
+	_kinds[kind.id] = kind
+	counts[kind.id] = counts.get(kind.id, 0) + 1
+
+
+func _tick(hand: Node3D, strength: float, seconds: float) -> void:
+	if hand.has_method(&"pulse"):
+		hand.call(&"pulse", strength, seconds)
+
+
+## Seeds all open spots together still want of a kind.
+func wanted(kind: PlantKind) -> int:
+	var sum := 0
+	for target in get_tree().get_nodes_in_group(TARGET_GROUP):
+		sum += int(target.call(&"accepts", kind))
+	return sum
+
+
+## Closes the ring of every kind there is now enough of, with two notes and a tick.
+## Call it when beds appear or change by themselves.
+func _check_rings() -> void:
+	for id in _kinds:
+		var want := wanted(_kinds[id])
+		var enough: bool = want > 0 and counts.get(id, 0) >= want
+		if enough and not _ringed.get(id, false) and _home != null:
+			Sounds.play(self, &"pop", _home.global_position, 0.75 * Sounds.note(5), -2.0, false)
+			Sounds.play(self, &"pop", _home.global_position, 0.75 * Sounds.note(8), -2.0, false)
+			_tick(_home, 0.7, 0.04)
+			_pulse_size = 2.0
+			ring_closed.emit(_kinds[id])
+		_ringed[id] = enough
 
 
 func _pour(delta: float) -> void:
 	_next_pour -= delta
-	if _next_pour > 0.0 or counts.is_empty():
+	if _next_pour > 0.0:
+		return
+	_next_pour = pour_gap
+	_lean = Vector3.ZERO
+	if counts.is_empty():
 		return
 	for hand in _free_hands(Vector3.ZERO):
 		for target: Node3D in get_tree().get_nodes_in_group(TARGET_GROUP):
-			if not _is_over(target, hand.global_position):
+			var way := target.global_position - hand.global_position
+			if way.length() > 4.0:
 				continue
 			var kind := _kind_for(target)
 			if kind == null:
+				continue
+			var goal := _pour_point(target, kind) - hand.global_position
+			if hand == _home and goal.length() < LEAN_REACH:
+				_lean = goal.normalized() * (1.0 - goal.length() / LEAN_REACH)
+			if not _is_over(target, hand.global_position):
 				continue
 			_home = hand
 			counts[kind.id] -= 1
 			if counts[kind.id] == 0:
 				counts.erase(kind.id)
-			_refresh()
-			var seed_flight := SeedFlight.new()
-			seed_flight.kind = kind
-			seed_flight.target = target
-			seed_flight.from = hand.global_transform * wrist
-			_seeds.append(seed_flight)
-			_next_pour = pour_gap
-			if hand.has_method(&"pulse"):
-				hand.call(&"pulse", 0.22, 0.012)
+			var flying := SeedFlight.new()
+			flying.kind = kind
+			flying.target = target
+			flying.from = hand.global_transform * wrist
+			_seeds.append(flying)
+			_tick(hand, 0.22, 0.012)
 			return
+	_pour_streak = 0
+
+
+func _pour_point(target: Node3D, kind: PlantKind) -> Vector3:
+	return target.call(&"pour_point", kind) if target.has_method(&"pour_point") else target.global_position
 
 
 func _is_over(target: Node3D, point: Vector3) -> bool:
@@ -256,17 +307,16 @@ func _is_over(target: Node3D, point: Vector3) -> bool:
 
 ## The kind the player has most of, among those the target still wants.
 func _kind_for(target: Node3D) -> PlantKind:
-	var coming := 0
-	var only: PlantKind = null
-	for flying in _seeds:
-		if flying.target == target:
-			coming += 1
-			only = flying.kind
 	var best: PlantKind = null
 	for id in counts:
 		var kind := _kinds[id]
-		if (only == null or only == kind) and int(target.call(&"accepts", kind)) > coming \
-				and (best == null or counts[id] > counts[best.id]):
+		if best != null and counts[id] <= counts[best.id]:
+			continue
+		var coming := 0
+		for flying in _seeds:
+			if flying.target == target and flying.kind.id == id:
+				coming += 1
+		if int(target.call(&"accepts", kind)) > coming:
 			best = kind
 	return best
 
@@ -279,23 +329,13 @@ func _move_seeds(delta: float) -> void:
 		_seeds.erase(flying)
 		if not is_instance_valid(flying.target) or int(flying.target.call(&"accepts", flying.kind)) <= 0:
 			# The target changed its mind: the seed goes back.
-			_kinds[flying.kind.id] = flying.kind
-			counts[flying.kind.id] = counts.get(flying.kind.id, 0) + 1
-			_refresh()
+			_add(flying.kind)
 			continue
+		# The same notes as collecting, running down.
+		Sounds.play(self, &"pop", _pour_point(flying.target, flying.kind), 0.75 * Sounds.note(maxi(9 - _pour_streak, -5)), -6.0, false)
+		_pour_streak += 1
 		flying.target.call(&"pour", flying.kind)
 		poured.emit(flying.kind, flying.target)
-
-
-## Chooses which kinds the visible seeds stand for, in fair shares when there are too many to show.
-func _refresh() -> void:
-	_shown_kinds.clear()
-	var all := total()
-	for id in counts:
-		var share := counts[id] if all <= SHOWN else maxi(1, floori(float(counts[id]) * SHOWN / all))
-		for i in share:
-			if _shown_kinds.size() < SHOWN:
-				_shown_kinds.append(_kinds[id])
 
 
 func _draw_seeds(delta: float) -> void:
@@ -310,22 +350,34 @@ func _draw_seeds(delta: float) -> void:
 	# A touch behind the hand, so the ring trails a little when it moves.
 	_ring = center if _ring.distance_to(center) > 0.4 else _ring.lerp(center, 1.0 - exp(-28.0 * delta))
 	var turn := _home.global_basis.orthonormalized()
-	var count := _shown_kinds.size()
-	for i in count:
-		var lane := i % 3
-		var angle := i * 2.39996 + _time * (1.5 - lane * 0.35) * (-1.0 if lane == 1 else 1.0)
-		var radius := 0.058 + lane * 0.011 + _pulse_size * 0.014
-		var at := Vector3(cos(angle) * radius, sin(angle) * radius, sin(angle * 2.0 + i) * 0.012 + (lane - 1) * 0.018)
-		var size := 0.75 + 0.2 * sin(_time * 3.0 + i) + _pulse_size * 0.3
-		many.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * size), _ring + turn * at))
-		many.set_instance_color(i, _shown_kinds[i].inside_color)
+	var lean := turn.inverse() * _lean * 0.05
+	var count := 0
+	var lane := 0
+	for id in counts:
+		var shown := mini(counts[id], SHOWN_PER_KIND)
+		# More than can be shown makes them brighter.
+		var color := _kinds[id].seed_color.lerp(Color.WHITE, clampf((counts[id] - shown) / 40.0, 0.0, 0.5)).srgb_to_linear()
+		var even: bool = _ringed.get(id, false)
+		var way := -1.0 if lane % 2 == 1 else 1.0
+		for i in shown:
+			if count >= SHOWN:
+				break
+			var angle := (TAU * i / shown if even else i * 2.39996) + _time * way * (1.2 if even else 1.7 - i % 3 * 0.35)
+			var radius := (0.058 if even else 0.056 + i % 3 * 0.009) + _pulse_size * 0.012
+			var drift := 0.0 if even else sin(angle * 2.0 + i) * 0.014
+			var at := Vector3(cos(angle) * radius, sin(angle) * radius, drift + lane * 0.022)
+			var size := (0.95 if even else 0.75 + 0.2 * sin(_time * 3.0 + i)) + _pulse_size * 0.25
+			many.set_instance_transform(count, Transform3D(Basis.from_scale(Vector3.ONE * size), _ring + turn * (at + lean * (1.0 + 0.4 * sin(angle)))))
+			many.set_instance_color(count, color)
+			count += 1
+		lane += 1
 	for flying in _seeds:
 		if count >= many.instance_count or not is_instance_valid(flying.target):
 			break
-		var goal: Vector3 = flying.target.call(&"pour_point") if flying.target.has_method(&"pour_point") else flying.target.global_position
+		var goal := _pour_point(flying.target, flying.kind)
 		var top := flying.from.lerp(goal, 0.4) + Vector3.UP * 0.12
 		var t := flying.time
 		many.set_instance_transform(count, Transform3D(Basis.from_scale(Vector3.ONE * 1.3), flying.from.lerp(top, t).lerp(top.lerp(goal, t), t)))
-		many.set_instance_color(count, flying.kind.inside_color)
+		many.set_instance_color(count, flying.kind.seed_color.srgb_to_linear())
 		count += 1
 	many.visible_instance_count = count

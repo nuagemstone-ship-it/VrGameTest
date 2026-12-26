@@ -51,6 +51,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.9, 0.5, 0.6)
 [node name="Harvest" parent="." instance=ExtResource("harvest")]
 
 [node name="Bed" parent="." instance=ExtResource("bed")]
+wants = Array[StringName]([&"mushroom_cap", &"crop_melon", &"crop_glowbulb"])
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -1.6)
 
 [node name="Camera" type="Camera3D" parent="."]

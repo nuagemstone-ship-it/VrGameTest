@@ -9,11 +9,15 @@ signal cut_made(width: float)
 const CUTS := 16 | 2
 const PATH_STEPS := 3
 
-## Replaces the stand-in knife.
+const MODEL := "res://assets/models/knife.glb"
+const TRAIL_STEPS := 9
+
+## Leave empty for the game's knife.
 @export var model: PackedScene
 ## The sharp edge, in the knife's own space, and the way it faces.
-@export var edge_start := Vector3(0.0, -0.03, -0.06)
-@export var edge_end := Vector3(0.0, -0.014, -0.31)
+## It reaches further than the steel, as far as the trail of light behind it shows.
+@export var edge_start := Vector3(0.0, -0.032, -0.04)
+@export var edge_end := Vector3(0.0, -0.036, -0.49)
 @export var edge_facing := Vector3.DOWN
 ## Slowest swing that still cuts, in metres per second.
 @export var min_speed := 1.1
@@ -27,12 +31,18 @@ var _path: Array[PackedVector3Array] = []
 var _hand: PlayerHand
 var _query := PhysicsShapeQueryParameters3D.new()
 var _box := BoxShape3D.new()
+var _bounced := 0
+var _trail := MeshInstance3D.new()
+var _trail_paint := ShaderMaterial.new()
+var _trail_edges: Array[PackedVector3Array] = []
 
 
 func _ready() -> void:
 	_query.shape = _box
 	_query.collision_mask = CUTS
 	var visual: Node3D
+	if model == null and ResourceLoader.exists(MODEL):
+		model = load(MODEL)
 	if model != null:
 		visual = model.instantiate()
 	else:
@@ -40,6 +50,12 @@ func _ready() -> void:
 		visual.mesh = Placeholder.knife()
 	add_child(visual)
 	ToonLook.apply(visual)
+	_trail.mesh = ImmediateMesh.new()
+	_trail.top_level = true
+	_trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_trail_paint.shader = preload("res://shaders/trail.gdshader")
+	add_child(_trail)
+	_trail.global_transform = Transform3D.IDENTITY
 
 
 func _on_taken(hand_now: PlayerHand) -> void:
@@ -51,6 +67,8 @@ func _on_taken(hand_now: PlayerHand) -> void:
 func _on_stowed() -> void:
 	_hand = null
 	_path.clear()
+	_trail_edges.clear()
+	(_trail.mesh as ImmediateMesh).clear_surfaces()
 
 
 func _on_held(hand_now: PlayerHand, delta: float) -> void:
@@ -69,6 +87,7 @@ func _on_held(hand_now: PlayerHand, delta: float) -> void:
 		return
 	var velocity := (move - along * move.dot(along)) / delta
 	var speed := velocity.dot((global_basis * edge_facing).normalized())
+	_draw_trail(now, speed)
 	if speed < min_speed * (1.0 if _swing == 0 else 0.6) or speed < velocity.length() * min_lead:
 		_path = [now]
 		_swing = 0
@@ -98,6 +117,36 @@ func _strike(plane: Plane, velocity: Vector3, along: Vector3, before: PackedVect
 		if target.has_method(&"cut") and target.cut(plane, velocity, _swing, self):
 			# Felt the moment the edge touches, before the cut itself is worked out.
 			_pulse(0.55, 0.025)
+
+
+## A stroke too slow for a hard plant.
+func bounce_off(swing: int) -> void:
+	if swing == _bounced:
+		return
+	_bounced = swing
+	_pulse(1.0, 0.09)
+	Sounds.play(self, &"ting", global_transform * edge_start)
+
+
+## A thin sheet of light behind the edge, only while it moves fast enough to cut.
+func _draw_trail(now: PackedVector3Array, speed: float) -> void:
+	if speed > min_speed:
+		_trail_edges.append(now)
+		if _trail_edges.size() > TRAIL_STEPS:
+			_trail_edges.pop_front()
+	else:
+		_trail_edges = _trail_edges.slice(2)
+	var sheet := _trail.mesh as ImmediateMesh
+	sheet.clear_surfaces()
+	if _trail_edges.size() < 2:
+		return
+	sheet.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP, _trail_paint)
+	for i in _trail_edges.size():
+		var age := float(i) / (_trail_edges.size() - 1)
+		for end in 2:
+			sheet.surface_set_uv(Vector2(age, end))
+			sheet.surface_add_vertex(_trail_edges[i][end])
+	sheet.surface_end()
 
 
 ## Called when a cut is finished. Wide cuts kick harder.

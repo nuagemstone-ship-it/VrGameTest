@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode specular_disabled;
-// Toon shading for things that can be sliced. Vertex alpha 1 is skin. Alpha 0 is a
-// cut face, where red is the depth from the skin and green/blue the place on the face.
+// Toon shading for things that can be sliced. Vertex alpha 0.5 to 1 is skin, with 0.5
+// fully glowing. Alpha 0 is a cut face, where red is the depth from the skin and green/blue the place on the face.
 #include "res://shaders/toon.gdshaderinc"
 
 uniform vec3 inside_color : source_color = vec3(1.0, 0.8, 0.5);
@@ -21,10 +21,10 @@ vec3 cut_face(vec3 mark) {
 }
 
 void fragment() {
-	bool skin = COLOR.a > 0.5;
+	bool skin = COLOR.a > 0.25;
 	vec3 c = skin ? COLOR.rgb : cut_face(COLOR.rgb);
 	// Cut faces shine a little so they read as fresh even in shade.
-	vec3 shine = c * (skin ? glow : max(glow, 0.12));
+	vec3 shine = c * (skin ? glow + (2.0 - 2.0 * COLOR.a) * marked_glow : max(glow, 0.12));
 	if (sleeps >= 0) {
 		sleep(c, shine, (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	}

@@ -6,7 +6,8 @@ extends Node3D
 const GROUP := &"sounds"
 const RATE := 22050
 const VOICES := 12
-const NAMES: Array[StringName] = [&"slice", &"pop", &"scoop", &"thud", &"grow"]
+const NAMES: Array[StringName] = [&"slice", &"pop", &"scoop", &"thud", &"grow", &"ting"]
+const SCALE: Array[int] = [0, 2, 4, 7, 9]
 
 static var replacements: Dictionary[StringName, AudioStream] = {}
 
@@ -28,6 +29,11 @@ static func of(node: Node) -> Sounds:
 		found.add_to_group(GROUP)
 		node.get_tree().root.add_child(found)
 	return found
+
+
+## Pitch factor of a step on the game's five-note scale (D E F# A B), going up octave by octave.
+static func note(step: int) -> float:
+	return pow(2.0, (SCALE[posmod(step, 5)] + 12 * floori(step / 5.0)) / 12.0)
 
 
 func _ready() -> void:
@@ -72,7 +78,7 @@ func _play(sound: StringName, at: Vector3, pitch: float, volume_db: float) -> vo
 static func make(sound: StringName) -> AudioStreamWAV:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = sound.hash()
-	var seconds: float = {&"slice": 0.22, &"pop": 0.14, &"scoop": 0.2, &"thud": 0.2, &"grow": 0.6}[sound]
+	var seconds: float = {&"slice": 0.22, &"pop": 0.14, &"scoop": 0.2, &"thud": 0.2, &"grow": 0.6, &"ting": 0.5}[sound]
 	var count := int(seconds * RATE)
 	var bytes := PackedByteArray()
 	bytes.resize(count * 2)
@@ -91,7 +97,7 @@ static func make(sound: StringName) -> AudioStreamWAV:
 				smoother += (smooth - smoother) * 0.12
 				phase += TAU * lerpf(420.0, 130.0, sqrt(u)) / RATE
 				var crunch := noise * (1.0 if fmod(t * 95.0, 1.0) < 0.25 else 0.0) * exp(-t * 26.0)
-				out = (smooth - smoother) * exp(-t * 17.0) * 0.9 + crunch * 0.4 + sin(phase) * exp(-t * 30.0) * 0.5
+				out = (smooth - smoother) * exp(-t * 17.0) * 0.8 + crunch * 0.3 + sin(phase) * exp(-t * 30.0) * 0.35
 			&"pop":
 				phase += TAU * (280.0 + 900.0 * u) / RATE
 				out = sin(phase) * exp(-t * 34.0)
@@ -108,6 +114,9 @@ static func make(sound: StringName) -> AudioStreamWAV:
 				# A stretchy rise with a little shimmer on top.
 				phase += TAU * (170.0 + 330.0 * u * u + 14.0 * sin(TAU * 11.0 * t)) / RATE
 				out = (sin(phase) + 0.3 * sin(phase * 2.01) + 0.18 * sin(phase * 3.0)) * sin(PI * pow(u, 0.6)) * 0.55
+			&"ting":
+				# A bright bell: three tones that do not quite agree.
+				out = (sin(TAU * 1175.0 * t) + 0.6 * sin(TAU * 3243.0 * t) * exp(-t * 9.0) + 0.4 * sin(TAU * 6345.0 * t) * exp(-t * 20.0)) * exp(-t * 11.0) * 0.6
 		out *= minf(1.0, minf(i / 40.0, (count - i) / 200.0))
 		bytes.encode_s16(i * 2, int(clampf(out * 0.8, -1.0, 1.0) * 32767.0))
 	var wav := AudioStreamWAV.new()

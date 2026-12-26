@@ -175,7 +175,7 @@ class _Cut:
 			var to := pts[ac] - src.point_count
 			seg_from.append(to if ua else from)
 			seg_to.append(from if ua else to)
-			seg_skin.append(1 if col[a].a > 0.5 else 0)
+			seg_skin.append(1 if col[a].a > 0.25 else 0)
 
 	func _vertex_between(a: int, b: int) -> int:
 		if pts[a] > pts[b]:

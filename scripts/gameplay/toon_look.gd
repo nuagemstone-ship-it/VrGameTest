@@ -15,8 +15,8 @@ static func paint() -> ShaderMaterial:
 	return _paint
 
 
-static func apply(node: Node3D) -> void:
+static func apply(node: Node3D, with := paint()) -> void:
 	if node is MeshInstance3D:
-		(node as MeshInstance3D).material_override = paint()
+		(node as MeshInstance3D).material_override = with
 	for mesh: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
-		mesh.material_override = paint()
+		mesh.material_override = with

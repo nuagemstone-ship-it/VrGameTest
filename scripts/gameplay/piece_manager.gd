@@ -10,9 +10,11 @@ const CRUMB_VOLUME := 1.5e-6
 const HOLD := 0.045
 const THUD_SPEED := 0.9
 const SPARE := 24
+## A cut this soon after the last one plays the next note up.
+const CHAIN_TIME := 1.2
 
 ## The most loose pieces at once. Over it, the oldest worthless crumbs out of view shrink away
-## and the oldest pieces worth something fly to the player.
+## and the oldest pieces with a seed fly to the player.
 @export var max_pieces := 150
 ## Time per frame for turning finished cuts into pieces. At least one always goes through.
 @export var budget_usec := 1000
@@ -31,6 +33,8 @@ var _next_juice := 0
 var _slashes: Array[MeshInstance3D] = []
 var _next_slash := 0
 var _next_limit_check := 0.0
+var _chain := 0
+var _last_cut := -INF
 
 
 ## A finished part of a cut, ready to show.
@@ -141,7 +145,10 @@ func _physics_process(delta: float) -> void:
 			piece.hold -= delta
 			if piece.hold <= 0.0:
 				piece.let_go()
-		elif piece.state == LoosePiece.State.FREE and not piece.sleeping:
+			continue
+		if piece.gravity_scale < 1.0 and clock - piece.cut_at > LoosePiece.HANG_TIME:
+			piece.gravity_scale = 1.0
+		if piece.state == LoosePiece.State.FREE and not piece.sleeping:
 			var now := piece.linear_velocity
 			var hit := now.distance_to(piece.last_velocity)
 			if hit > THUD_SPEED:
@@ -177,18 +184,17 @@ func recycle(piece: LoosePiece) -> void:
 	piece.mesh = null
 	piece.data = null
 	piece.swing = 0
-	piece.worth = 0
+	piece.crop = null
 	_spare.append(piece)
 
 
 ## Turns the loose parts of a cut into pieces that slide off along the blade.
-func throw(job: Job, from: Transform3D, kind: PlantKind, worth: int, base: Vector3, blade: Vector3, swing: int) -> void:
-	var loose := job.parts.filter(func(part: Part) -> bool: return part.data.root < 0)
-	var shares := share_out(worth, loose)
+func throw(job: Job, from: Transform3D, kind: PlantKind, crop: LoosePiece.Crop, base: Vector3, blade: Vector3, swing: int) -> void:
 	var normal := (from.basis * job.plane.normal).normalized()
 	var push := blade.limit_length(6.0) * 0.09
-	for i in loose.size():
-		var part: Part = loose[i]
+	for part in job.parts:
+		if part.data.root >= 0:
+			continue
 		var side := normal if part.data.above else -normal
 		# Heavy pieces lean away slowly, small ones hop.
 		var light := clampf(0.9 / pow(maxf(part.data.volume * kind.density, 0.05), 0.33), 0.35, 1.4)
@@ -197,21 +203,7 @@ func throw(job: Job, from: Transform3D, kind: PlantKind, worth: int, base: Vecto
 		var at := Transform3D(from.basis.orthonormalized(), from * part.offset)
 		var piece := add_piece(part, kind, at, velocity, spin, HOLD)
 		piece.swing = swing
-		piece.worth = shares[i]
-
-
-## Splits a number of seeds over parts by size, so that none are lost or made up.
-static func share_out(worth: int, parts: Array) -> PackedInt32Array:
-	var shares := PackedInt32Array()
-	shares.resize(parts.size())
-	var left := 0.0
-	for part: Part in parts:
-		left += part.data.volume
-	for i in parts.size():
-		shares[i] = roundi(worth * clampf(parts[i].data.volume / maxf(left, 1e-12), 0.0, 1.0)) if i < parts.size() - 1 else worth
-		worth -= shares[i]
-		left -= parts[i].data.volume
-	return shares
+		piece.crop = crop
 
 
 ## Bumps pieces out of a box, so a plant does not grow through them.
@@ -233,7 +225,10 @@ func cut_effects(job: Job, from: Transform3D, kind: PlantKind, blade: Vector3, k
 	var width := sqrt(job.area)
 	juice(center, blade.normalized() * 0.6 + Vector3.UP * 0.5, kind.inside_color, clampf(width * 90.0, 5.0, 18.0))
 	_slash(center, normal, blade, clampf(width * 3.5, 0.25, 1.2), kind.inside_color)
-	Sounds.play(self, &"slice", center, clampf(1.35 - width * 2.0, 0.7, 1.35))
+	# Cuts in quick succession climb a scale.
+	_chain = _chain + 1 if clock - _last_cut < CHAIN_TIME else 0
+	_last_cut = clock
+	Sounds.play(self, &"slice", center, 0.8 * Sounds.note(mini(_chain, 12)), 0.0, false)
 	if knife != null:
 		knife.cut_through(width)
 
@@ -244,7 +239,7 @@ func juice(at: Vector3, toward: Vector3, color: Color, amount: float) -> void:
 	_next_juice = (_next_juice + 1) % _juice.size()
 	drops.global_position = at
 	drops.direction = toward
-	drops.color = color
+	drops.color = color.srgb_to_linear()
 	drops.amount = roundi(amount)
 	drops.restart()
 
@@ -308,13 +303,13 @@ func _make_slash() -> MeshInstance3D:
 
 
 func _keep_to_limit() -> void:
-	var idle := pieces.filter(func(piece: LoosePiece) -> bool: return piece.is_idle())
+	var idle := pieces.filter(func(piece: LoosePiece) -> bool: return piece.is_idle() and not piece.is_big())
 	var extra := idle.size() - max_pieces
 	if extra <= 0:
 		return
 	var camera := get_viewport().get_camera_3d()
 	for piece: LoosePiece in idle:
-		if extra > 0 and piece.worth == 0 and (camera == null or not camera.is_position_in_frustum(piece.global_position)):
+		if extra > 0 and not piece.has_seed() and (camera == null or not camera.is_position_in_frustum(piece.global_position)):
 			shrink_away(piece)
 			extra -= 1
 	var harvest: Harvest = get_tree().get_first_node_in_group(Harvest.GROUP)
@@ -322,7 +317,7 @@ func _keep_to_limit() -> void:
 		if extra > 0 and piece.is_idle() and clock - piece.cut_at > 0.5:
 			if harvest != null and harvest.take(piece):
 				extra -= 1
-			elif piece.worth == 0:
+			elif not piece.has_seed():
 				shrink_away(piece)
 				extra -= 1
 

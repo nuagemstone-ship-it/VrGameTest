@@ -3,6 +3,8 @@
 uniform vec3 shade_tint : source_color = vec3(0.45, 0.42, 0.7);
 /// Makes the surface shine by itself, for glowing things in the cave.
 uniform float glow : hint_range(0.0, 3.0) = 0.0;
+/// Extra shine of the parts a model marks with vertex alpha below 1.
+uniform float marked_glow : hint_range(0.0, 3.0) = 1.0;
 
 /// Which cave layer this surface sleeps with. -1 never sleeps.
 uniform int sleeps : hint_range(-1, 30) = -1;

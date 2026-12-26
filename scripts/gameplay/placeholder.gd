@@ -53,6 +53,24 @@ static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, ca: Color,
 	st.add_vertex(c)
 
 
+## A solid block standing on the ground, with a collider.
+static func box(size: Vector3, color: Color) -> Node3D:
+	var body := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	shape.shape.size = size
+	shape.position.y = size.y * 0.5
+	body.add_child(shape)
+	var visual := MeshInstance3D.new()
+	visual.mesh = lathe([[0.0, 0.0, color], [0.7071, 0.0, color], [0.7071, 1.0, color], [0.0, 1.0, color]], 4)
+	visual.rotation.y = PI / 4.0
+	var turn := Node3D.new()
+	turn.scale = size
+	turn.add_child(visual)
+	body.add_child(turn)
+	return body
+
+
 static func knife() -> ArrayMesh:
 	var steel := Color(0.8, 0.88, 0.95)
 	var edge := Color(1.0, 1.0, 1.0)

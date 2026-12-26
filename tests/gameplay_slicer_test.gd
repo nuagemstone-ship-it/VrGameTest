@@ -127,7 +127,7 @@ func _many_pieces() -> void:
 func _face_area(part: SliceMesh) -> float:
 	var sum := 0.0
 	for t in range(0, part.triangles.size(), 3):
-		if part.colors[part.triangles[t]].a < 0.5:
+		if part.colors[part.triangles[t]].a < 0.25:
 			var a := part.positions[part.triangles[t]]
 			sum += (part.positions[part.triangles[t + 1]] - a).cross(part.positions[part.triangles[t + 2]] - a).length() * 0.5
 	return sum

@@ -3,6 +3,9 @@ extends Node3D
 ## a hand would, so it can be watched and photographed without a headset. It stands in for the
 ## player: `head`, `left_hand` and `right_hand` are what the farming systems look for.
 
+@export var row: Array[StringName] = [&"mushroom_cap", &"crop_melon", &"crop_glowbulb"]
+@export var regrow_seconds := 8.0
+
 @onready var knife: Knife = $Knife
 @onready var harvest: Harvest = $Harvest
 @onready var bed: Bed = $Bed
@@ -10,7 +13,6 @@ extends Node3D
 @onready var head: Node3D = $Camera
 var left_hand := PlayerHand.new()
 var right_hand := PlayerHand.new()
-var kinds: Dictionary[StringName, PlantKind] = {}
 var plants: Array[Plant] = []
 
 
@@ -20,28 +22,15 @@ func _ready() -> void:
 	add_child(right_hand)
 	left_hand.position = Vector3(-0.35, 0.75, 1.0)
 	right_hand.held = knife
-	_kind(&"mushroom", Placeholder.mushroom(), Color(1.0, 0.72, 0.5), Color(1.0, 0.95, 0.85))
-	_kind(&"melon", Placeholder.bulb(), Color(1.0, 0.36, 0.45), Color(0.85, 1.0, 0.7))
-	_kind(&"moon", Placeholder.mushroom(Color(0.35, 0.3, 0.95), Color(0.75, 0.85, 1.0)), Color(0.4, 1.0, 0.9), Color(0.85, 0.95, 1.0))
-	var row: Array[StringName] = [&"mushroom", &"melon", &"moon"]
-	for i in 3:
+	for i in row.size():
 		var plant := Plant.new()
-		plant.kind = kinds[row[i]]
-		plant.position = Vector3((i - 1) * 0.5, 0.0, 0.0)
-		plant.scale = Vector3.ONE * [1.15, 1.0, 0.9][i]
+		# A copy that grows back sooner than in the game.
+		plant.kind = PlantKinds.named(row[i]).duplicate()
+		plant.kind.regrow_seconds = regrow_seconds
+		plant.position = Vector3((i - (row.size() - 1) * 0.5) * 0.75, 0.0, 0.0)
+		plant.scale = Vector3.ONE * 0.9
 		add_child(plant)
 		plants.append(plant)
-
-
-func _kind(id: StringName, mesh: Mesh, inside: Color, rind: Color) -> void:
-	var kind := PlantKind.new()
-	kind.id = id
-	kind.mesh = mesh
-	kind.inside_color = inside
-	kind.rind_color = rind
-	kind.regrow_seconds = 6.0
-	kind.grow_seconds = 8.0
-	kinds[id] = kind
 
 
 ## Moves the knife's edge from one place to another. `roll` leans the blade, in degrees.

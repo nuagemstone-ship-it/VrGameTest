@@ -22,12 +22,13 @@ var _own_shape: ConcavePolygonShape3D
 var _shoots: Array[Shoot] = []
 var _busy := false
 var _last_swing := 0
-## Seeds already given since it last stood whole.
-var _given := 0
+## The seeds of this growth. A new lot comes when it has grown back.
+var _crop: LoosePiece.Crop
 var _age := 0.0
 var _grow_time := 0.0
-## Size of the first small shoot, before the burst.
-var _early := 0.22
+## Size of the small shoot at the start, and just before the burst.
+var _early_from := 0.0
+var _early := 0.15
 var _scale := 1.0
 
 
@@ -72,8 +73,8 @@ func growth() -> float:
 	return _age / _grow_time if is_growing() else 1.0
 
 
-## Starts as a seed instead of a full plant. Call right after adding it to the scene.
-func start_from_seed(done_already := 0.0) -> void:
+## Starts small and grows to full size. Call right after adding it to the scene.
+func start_from_seed(seconds: float, size := 0.12) -> void:
 	_clear_shoots()
 	stump = null
 	_visual.mesh = null
@@ -81,10 +82,11 @@ func start_from_seed(done_already := 0.0) -> void:
 	var part := PieceManager.Part.new()
 	part.mesh = kind.mesh
 	part.data = kind.data
-	_add_shoot([part], Vector3.ZERO, Plane(Vector3.UP, 0.0))
-	_early = 0.6
-	_start_growing(kind.grow_seconds)
-	_age = clampf(done_already, 0.0, 1.0) * kind.grow_seconds
+	_add_shoot([part], Vector3.ZERO, Plane(Vector3.UP * kind.up, 0.0))
+	_early_from = size
+	_early = maxf(size, 0.4)
+	_crop = LoosePiece.Crop.new(kind.most_seeds)
+	_start_growing(seconds)
 	_process(0.0)
 
 
@@ -92,10 +94,12 @@ func start_from_seed(done_already := 0.0) -> void:
 func cut(plane: Plane, velocity: Vector3, swing: int, knife: Knife = null) -> bool:
 	if _busy or stump == null or (swing != 0 and swing == _last_swing):
 		return false
+	if kind.blunts(velocity, swing, knife):
+		return false
 	var local := global_transform.affine_inverse() * plane
-	# A low cut across is lifted a little so a stump always stays.
-	if absf(local.normal.y) > 0.3 and local.d / local.normal.y < kind.stump_height:
-		local.d = local.normal.y * kind.stump_height
+	# A cut across close to the root is moved a little so a stump always stays.
+	if absf(local.normal.y) > 0.3 and local.d / local.normal.y * kind.up < kind.stump_height:
+		local.d = local.normal.y * kind.stump_height * kind.up
 	_busy = true
 	_last_swing = swing
 	var job := PieceManager.Job.new()
@@ -124,23 +128,15 @@ func _on_sliced(job: PieceManager.Job, velocity: Vector3, swing: int, knife: Kni
 		else:
 			loose.append(part)
 	var pieces := PieceManager.of(self)
-	pieces.throw(job, global_transform, kind, _seeds_due() if not loose.is_empty() else 0, Vector3.ZERO, velocity, swing)
+	pieces.throw(job, global_transform, kind, _crop, Vector3.ZERO, velocity, swing)
 	pieces.cut_effects(job, global_transform, kind, velocity, knife)
 	_drop_young_shoots(swing)
 	var up := job.plane if stump.above == false else Plane(-job.plane.normal, -job.plane.d)
 	_add_shoot(loose, job.center, up)
-	_early = 0.22
+	_early_from = 0.0
+	_early = 0.15
 	_start_growing(kind.regrow_seconds)
 	harvested.emit(kind)
-
-
-## A sliver gives nothing, half the plant gives everything, and it is never paid twice.
-func _seeds_due() -> int:
-	var missing := 1.0 - stump.volume / kind.data.volume
-	var earned := mini(kind.value, floori(missing * 2.0 * kind.value + 0.001))
-	var due := maxi(0, earned - _given)
-	_given += due
-	return due
 
 
 ## A half-grown top comes off whole when the stump below is cut.
@@ -153,7 +149,9 @@ func _drop_young_shoots(swing: int) -> void:
 				whole.mesh = whole.data.to_mesh(kind.material)
 				whole.hull = whole.data.hull_points()
 				var at := shoot.pivot.global_transform * (part.offset - shoot.center)
-				PieceManager.of(self).add_piece(whole, kind, Transform3D(global_basis.orthonormalized(), at)).swing = swing
+				var piece := PieceManager.of(self).add_piece(whole, kind, Transform3D(global_basis.orthonormalized(), at))
+				piece.crop = _crop
+				piece.swing = swing
 		shoot.size = 0.0
 		shoot.pivot.visible = false
 
@@ -211,7 +209,7 @@ func _process(delta: float) -> void:
 	if _age >= _grow_time:
 		_finish_growing()
 		return
-	var sprout := _early * smoothstep(0.0, 1.0, _age / wait)
+	var sprout := lerpf(_early_from, _early, smoothstep(0.0, 1.0, _age / wait))
 	var deepest := 0
 	for shoot in _shoots:
 		deepest = maxi(deepest, shoot.depth())
@@ -220,7 +218,7 @@ func _process(delta: float) -> void:
 		# Lower parts go first, so it unfolds from the stump outwards.
 		var t := clampf((_age - wait) / BURST * (1.0 + 0.45 * deepest) - 0.45 * depth, 0.0, 1.0)
 		var tall := _spring(sprout if depth == 0 else 0.0, t)
-		var wide := _spring(sprout * 0.8 if depth == 0 else 0.0, clampf(t * 1.25 - 0.25, 0.0, 1.0))
+		var wide := _spring(sprout * 0.8 if depth == 0 else 0.0, clampf(t * 1.08 - 0.08, 0.0, 1.0))
 		shoot.size = minf(tall, 1.0)
 		shoot.pivot.visible = tall > 0.02
 		wide = maxf(wide, 0.02)
@@ -242,7 +240,7 @@ func _finish_growing() -> void:
 func _show_whole() -> void:
 	_clear_shoots()
 	_grow_time = 0.0
-	_given = 0
+	_crop = LoosePiece.Crop.new(kind.most_seeds)
 	stump = kind.data
 	_visual.mesh = kind.mesh
 	_visual.material_override = kind.material

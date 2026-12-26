@@ -4,9 +4,10 @@ extends RefCounted
 ## Vertices with the same position share one entry in `points`, so the shape
 ## stays closed even where normals or colours are split.
 ##
-## Vertex colour doubles as the inside marker. Alpha 1 is skin and rgb is its
-## colour. Alpha 0 is a cut face: r runs from 0 at the skin to 1 in the middle,
-## g and b are the position on the face (0.5 is the centre).
+## Vertex colour doubles as the inside marker. Alpha 0.5 to 1 is skin: rgb is its colour,
+## and alpha is the model's own alpha (1 is normal, 0 glows) squeezed into the upper half.
+## Alpha 0 is a cut face: r runs from 0 at the skin to 1 in the middle, g and b are the
+## position on the face (0.5 is the centre).
 
 const WELD := 1e-5
 
@@ -52,7 +53,7 @@ func _add_surface(arrays: Array, is_inside: bool) -> void:
 		col.resize(pos.size())
 		col.fill(Color.WHITE)
 	for i in col.size():
-		col[i].a = 0.0 if is_inside or col[i].a == 0.0 else 1.0
+		col[i].a = 0.0 if is_inside else 0.5 + 0.5 * col[i].a
 	colors.append_array(col)
 	if arrays[Mesh.ARRAY_INDEX] != null:
 		for i: int in arrays[Mesh.ARRAY_INDEX]:
@@ -90,19 +91,14 @@ func _weld() -> void:
 	triangles = kept
 
 
-## Marks the lowest point closest to the model's origin as the root.
-func root_at_base() -> void:
-	var low := INF
-	for p in positions:
-		low = minf(low, p.y)
+## Marks the point closest to the model's origin as the root.
+func root_at_origin() -> void:
 	var best := INF
 	for v in positions.size():
-		var p := positions[v]
-		if p.y < low + 0.01:
-			var d := p.x * p.x + p.z * p.z
-			if d < best:
-				best = d
-				root = points[v]
+		var d := positions[v].length_squared()
+		if d < best:
+			best = d
+			root = points[v]
 
 
 func measure_volume() -> float:
@@ -161,28 +157,32 @@ func transformed(by: Transform3D) -> SliceMesh:
 func to_mesh(skin: Material, inside: Material = null) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	if inside == null:
-		_add_to(mesh, triangles, skin)
+		_add_to(mesh, triangles, colors, skin)
 		return mesh
+	# Any shader may be used on the outside, so it gets the model's own alpha back.
+	var plain := colors.duplicate()
+	for i in plain.size():
+		plain[i].a = maxf(0.0, plain[i].a * 2.0 - 1.0)
 	var outer := PackedInt32Array()
 	var inner := PackedInt32Array()
 	for t in range(0, triangles.size(), 3):
-		if colors[triangles[t]].a > 0.5:
+		if colors[triangles[t]].a > 0.25:
 			outer.append_array(triangles.slice(t, t + 3))
 		else:
 			inner.append_array(triangles.slice(t, t + 3))
-	_add_to(mesh, outer, skin)
-	_add_to(mesh, inner, inside)
+	_add_to(mesh, outer, plain, skin)
+	_add_to(mesh, inner, plain, inside)
 	return mesh
 
 
-func _add_to(mesh: ArrayMesh, tris: PackedInt32Array, material: Material) -> void:
+func _add_to(mesh: ArrayMesh, tris: PackedInt32Array, paint: PackedColorArray, material: Material) -> void:
 	if tris.is_empty():
 		return
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = positions
 	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_COLOR] = paint
 	arrays[Mesh.ARRAY_INDEX] = tris
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	mesh.surface_set_material(mesh.get_surface_count() - 1, material)

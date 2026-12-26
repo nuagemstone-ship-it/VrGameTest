@@ -4,18 +4,32 @@ extends RigidBody3D
 
 enum State { FREE, HELD, TAKEN }
 
-## Smaller than this in every direction and it can not be cut again.
-const MIN_CUT_SIZE := 0.05
+## Pieces shorter than this can not be cut again.
+const MIN_CUT_SIZE := 0.12
+## Longer pieces do not fly to the player. They are solid ground until cut smaller.
+const BIG_SIZE := 1.2
+## Pieces fall gently for a moment after a cut, so they can be cut again in the air.
+const HANG_TIME := 1.0
+const HANG_GRAVITY := 0.35
+
+
+## The seeds of one plant, shared by all its pieces. The first pieces to arrive get them.
+class Crop:
+	var seeds_left := 0
+
+	func _init(seeds: int) -> void:
+		seeds_left = seeds
 
 var kind: PlantKind
 var data: SliceMesh
 var state := State.FREE
-## Seeds the player gets for it. Shared out over the parts when it is cut again.
-var worth := 0
+var crop: Crop
 ## PieceManager.clock when it was made. Every cut makes new pieces, so the wait starts over.
 var cut_at := 0.0
 ## The knife swing that made this piece. The same swing does not cut it again.
 var swing := 0
+## Longest side in metres.
+var length := 0.0
 var hold := 0.0
 var last_velocity := Vector3.ZERO
 ## Speed and spin it gets when the short hold after the cut ends.
@@ -52,15 +66,32 @@ func fill(part: PieceManager.Part, of_kind: PlantKind) -> void:
 	data = part.data
 	mesh = part.mesh
 	(_collision.shape as ConvexPolygonShape3D).points = part.hull
+	var box := (_collision.shape as ConvexPolygonShape3D).points
+	var low := box[0]
+	var high := box[0]
+	for p in box:
+		low = low.min(p)
+		high = high.max(p)
+	var size := high - low
+	length = maxf(size.x, maxf(size.y, size.z))
+	collision_layer = 3 if is_big() else 2
 	mass = clampf(data.volume * kind.density, 0.05, 20.0)
 	_visual.transform = Transform3D.IDENTITY
 	_busy = false
 	set_state(State.FREE)
 
 
-## Free to be collected: nothing is cutting or moving it.
+## Nothing is cutting or moving it.
 func is_idle() -> bool:
 	return state == State.FREE and not _busy
+
+
+func is_big() -> bool:
+	return length > BIG_SIZE and not kind.always_flies
+
+
+func has_seed() -> bool:
+	return crop != null and crop.seeds_left > 0
 
 
 func show_size(size: float) -> void:
@@ -79,14 +110,14 @@ func let_go() -> void:
 	linear_velocity = start_velocity
 	angular_velocity = start_spin
 	last_velocity = start_velocity
+	gravity_scale = HANG_GRAVITY
 
 
 ## Cuts along a plane in world space. False if it can not be cut right now.
 func cut(plane: Plane, velocity: Vector3, by_swing: int, knife: Knife = null) -> bool:
 	if _busy or state == State.TAKEN or (by_swing != 0 and by_swing == swing):
 		return false
-	var size := data.aabb().size
-	if maxf(size.x, maxf(size.y, size.z)) < MIN_CUT_SIZE:
+	if length < MIN_CUT_SIZE or kind.blunts(velocity, by_swing, knife):
 		return false
 	_busy = true
 	swing = by_swing
@@ -104,6 +135,6 @@ func _on_sliced(job: PieceManager.Job, velocity: Vector3, knife: Knife) -> void:
 	if job.parts.is_empty() or state == State.TAKEN or not is_inside_tree():
 		return
 	var pieces := PieceManager.of(self)
-	pieces.throw(job, global_transform, kind, worth, linear_velocity, velocity, swing)
+	pieces.throw(job, global_transform, kind, crop, linear_velocity, velocity, swing)
 	pieces.cut_effects(job, global_transform, kind, velocity, knife)
 	pieces.recycle(self)
