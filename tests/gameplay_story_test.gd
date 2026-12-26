@@ -49,7 +49,7 @@ func _run() -> void:
 	await _gate(1)
 	_same("beds 4, gates oo--, hearts ar., awake 13, sky 4")
 	var before := _awake()
-	await _wave(2)
+	await _wave_two()
 	_check("wave 2 wakes its plants", _awake() > before + 6)
 	_same("beds 4, gates oo--, hearts aa., awake %d, sky 5" % _awake())
 	await _fill(3)
@@ -58,7 +58,7 @@ func _run() -> void:
 	await _fill(4)
 	await _gate(2)
 	_same("beds 6, gates ooo-, hearts aar, awake %d, sky 6" % _awake())
-	await _wave(3)
+	await _wave_three()
 	await _fill(5)
 	await _seconds(15.0)
 	_check("bed 5 brings the melons out", not (_world.item(&"I1") as Plant).is_asleep)
@@ -165,6 +165,43 @@ func _wave_one() -> void:
 			if leg.levels.x != leg.levels.y or leg.rim > 0.0:
 				fastest = minf(fastest, _seconds_to_brighten(leg))
 	_check("the quickest point takes %.4f s to brighten" % fastest, fastest > 0.495)
+	await _seconds(2.0)
+
+
+## Notes the moment, in beats after the drop, at which each of these wakes.
+func _wakes(number: int, ids: Array) -> Array[float]:
+	var out: Array[float] = []
+	out.resize(ids.size())
+	out.fill(INF)
+	_story.hearts[number - 1].warmth = 0.99
+	_story.start_wave(number)
+	while _story.wave_now != 0:
+		await process_frame
+		for i in ids.size():
+			var thing := _world.item(ids[i])
+			var awake: bool = not (thing as Plant).is_asleep if thing is Plant else (thing as Slider3D).tint == Color.WHITE and _story.beat_time() > -5.5
+			if awake and out[i] == INF:
+				out[i] = snappedf(_story.beat_time() / 0.6, 0.1)
+	_check("wave %d is over" % number, _story.waves_done == number)
+	return out
+
+
+func _wave_two() -> void:
+	var beats := await _wakes(2, ["V1", "V2", "V3", "V4", "V5", "V6", "U1", "U2", "U3", "U4", "U5", "U6"])
+	_check("one vine unrolls on beats 4, 6, 8, 10, 12 and 14: %s" % [beats.slice(0, 6)],
+			range(6).all(func(i: int) -> bool: return absf(beats[i] - (4 + 2 * i)) < 0.35))
+	var puffs := beats.slice(6)
+	_check("the puffs run up the pillar round beat 9: %s" % [puffs], puffs[0] > 8.5 and puffs[5] < 11.0
+			and range(5).all(func(i: int) -> bool: return puffs[i] <= puffs[i + 1]))
+	await _seconds(2.0)
+
+
+func _wave_three() -> void:
+	var beats := await _wakes(3, ["X5", "X4", "X3", "X2", "X1", "J4", "J7", "J2", "J3"])
+	_check("light steps and crystals catch the light on its way down, before the drop: %s" % [beats],
+			beats.all(func(b: float) -> bool: return b > -6.5 and b < -0.9)
+			and range(4).all(func(i: int) -> bool: return beats[i] < beats[i + 1]))
+	_check("the steps stay out after it", (_world.item(&"X1") as Slider3D).is_out)
 	await _seconds(2.0)
 
 

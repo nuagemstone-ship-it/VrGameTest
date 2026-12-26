@@ -25,6 +25,15 @@ const LAYERS: Array[StringName] = [&"farm", &"layer1", &"layer2", &"layer3", &"r
 const WAVE_SKY: Array[int] = [FarmSky.START, FarmSky.WAVE_1, FarmSky.WAVE_2_BED_3, FarmSky.WAVE_3_BED_5]
 ## Gathering before each drop, seconds. The music keeps the same times.
 const BUILD: Array[float] = [0.0, 4.8, 9.6, 6.0]
+## What both hands feel, for each wave: [seconds after the drop, strength, seconds].
+const HITS: Array[Array] = [[], [[0.0, 0.8, 0.12]], [[0.0, 1.0, 0.15], [9.6, 0.5, 0.6]], [[0.0, 1.0, 0.2], [1.2, 0.6, 0.4]]]
+## Beds that add something to the music.
+const MUSIC_PARTS: Dictionary[int, StringName] = {1: &"echo", 3: &"hat"}
+const BEAT := 0.6
+## The bright edge of waves 2 and 3. Deeper than the lamps of the layers: pale light looks grey on dark stone.
+const AROUND_COLORS: Array[Color] = [Color("#00f5cc"), Color("#5cff1f"), Color("#00f5cc")]
+const FALL_COLORS: Array[Color] = [Color("#8a3cff"), Color("#4f7dff")]
+const RISE_COLORS: Array[Color] = [Color("#a46bff"), Color("#7a2fff"), Color("#00f5cc"), Color("#ff9a1f")]
 ## This one always glows: the torch in the dark.
 const NEVER_SLEEPS: Array[StringName] = [&"G6"]
 
@@ -68,7 +77,9 @@ var _save_in := SAVE_EVERY
 var _saved := ""
 var _palm: Node3D
 var _next_rumble := 0.0
-var _thumped := true
+var _hits: Array = []
+var _dropped := true
+var _trembled := 0
 var _notes := 0
 var _specks: CPUParticles3D
 var _steps: LightSteps
@@ -236,6 +247,9 @@ func restore(from: Dictionary) -> void:
 	var music := _music()
 	if music != null:
 		music.call(&"set_parts_for", waves_done)
+		for i: int in MUSIC_PARTS:
+			if beds[i].is_full():
+				music.call(&"set_part", MUSIC_PARTS[i], 1.0, 0.0)
 		if _held_back:
 			music.call(&"set_held_back")
 	_steps.stay = STEPS_STAY[1 if waves_done >= 3 else 0]
@@ -314,6 +328,8 @@ func _on_bed_filled(bed: int) -> void:
 	save()
 	if _sky != null:
 		_sky.set_stage(_sky_stage(), 6.0)
+	if MUSIC_PARTS.has(bed) and _music() != null:
+		_music().call(&"set_part", MUSIC_PARTS[bed], 1.0, 2.0)
 	var opens: bool = BEDS[bed].has("gate")
 	_after(GROW, func() -> void:
 		if bed > 0:
@@ -346,6 +362,7 @@ func _hold_back() -> void:
 
 func _lay(bed: int) -> RootLine:
 	var line := RootLine.new()
+	line.color = _rim_color(bed)
 	add_child(line)
 	var bottom := 1000.0
 	if BEDS[bed].has("gate"):
@@ -428,8 +445,12 @@ func start_wave(number: int, hand: Node3D = null) -> void:
 		return
 	wave_now = number
 	_palm = hand
-	_thumped = false
+	_dropped = false
+	_hits = HITS[number].duplicate()
+	_trembled = 0
 	_notes = 0
+	if number == 3:
+		_steps.come_out_dark(20.0)
 	# The gathering starts on the next heartbeat.
 	_drop_at = _time + fposmod(_next_beat - _time, HEARTBEAT) + BUILD[number]
 	if _music() != null:
@@ -465,14 +486,33 @@ func _legs(number: int) -> Array[WakeWave.Leg]:
 		2:
 			out.append(_leg(WakeWave.DOWN, Vector3(0, top, 0), -2.4, (top - bottom) / 1.2, top - bottom, mine, 0, Vector2(WakeWave.ASLEEP, WakeWave.DIMMED), 0.0))
 			out.append(_leg(WakeWave.AROUND, Vector3(0, 290.0, 0), 0.0, 22.5 / 0.6, 360.0, mine, 0, Vector2(WakeWave.DIMMED, WakeWave.AWAKE), 1.0, plants))
-			out.append(_leg(WakeWave.UP, Vector3(0, top - 1.0, 0), 9.6, 8.75, -top + 1.0, 0, 2, Vector2.ONE * 2.0, 1.0))
+			out.append(_leg(WakeWave.UP, Vector3(0, top - 1.0, 0), 9.6, 8.75, -top + 1.0, 0, 2, Vector2.ONE * 2.0, 1.0, _caps(LAYERS[1])))
 		3:
-			out.append(_leg(WakeWave.DOWN, Vector3(0, heart.y, 0), -3.6, 5.0, heart.y - bottom, mine, 0, Vector2(WakeWave.DIMMED + 0.6, WakeWave.ASLEEP + 0.4), 1.0))
+			out.append(_leg(WakeWave.DOWN, Vector3(0, heart.y, 0), -3.6, 5.0, heart.y - bottom, mine, 0, Vector2(WakeWave.DIMMED + 0.6, WakeWave.ASLEEP + 0.4), 1.0, _stars()))
 			out.append(_leg(WakeWave.UP, Vector3(0, bottom, 0), 0.0, 10.0, -bottom, mine, 6, Vector2(WakeWave.ASLEEP + 0.4, WakeWave.AWAKE), 1.0, plants))
 			out.append(_leg(WakeWave.BALL, Vector3.ZERO, -bottom / 10.0 + 0.2, 10.0, 21.0, 0, 1, Vector2.ONE * 2.0, 0.7))
-	var colors := _colors(LAYERS[number])
 	for leg in out:
-		leg.colors = colors
+		leg.colors = _colors(LAYERS[number])
+	if number == 2:
+		out[1].colors = AROUND_COLORS
+	elif number == 3:
+		out[0].colors = FALL_COLORS
+		# On its way up through everything it takes the colour of each layer.
+		out[1].colors = RISE_COLORS
+	return out
+
+
+func _caps(area: StringName) -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	out.assign(_of_kind(area, &"mushroom_cap"))
+	return out
+
+
+## What catches the light that falls down layer 3.
+func _stars() -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	out.assign(_of_kind(LAYERS[3], &"crop_crystalroot"))
+	out.append_array(_world.light_steps)
 	return out
 
 
@@ -492,14 +532,34 @@ func _leg(shape: int, origin: Vector3, start: float, speed: float, length: float
 
 
 func _on_front_passed(node: Node3D, _leg_number: int) -> void:
+	if node is Slider3D:
+		_steps.catch_light(node, 12 - _notes)
+		_notes += 1
+		return
 	var plant := node as Plant
 	if plant == null:
+		return
+	if not plant.is_asleep:
+		# A later leg crosses a layer that is awake: it only nods.
+		plant.squash(0.25)
 		return
 	# New plants of this layer only stir. A bed brings them out.
 	if _late.get(plant.kind.id, []).has(plant):
 		plant.twitch()
 	elif plant.kind.id == &"mushroom_cap":
 		plant.wake(_notes)
+		_notes += 1
+	elif plant.kind.id == &"crop_vine":
+		# Deep strings, a scale going up.
+		plant.wake(_notes - 10)
+		_notes += 1
+	elif plant.kind.id == &"mushroom_puff":
+		# They stand above each other, so the run goes up from the floor.
+		var area := Layout.area(LAYERS[wave_now])
+		var up := inverse_lerp(area.bottom, area.top, plant.global_position.y)
+		_after(up * BEAT * 1.5, plant.wake.bind(5 + int(up * 8.0)))
+	elif plant.kind.id == &"crop_crystalroot":
+		plant.wake(12 - _notes)
 		_notes += 1
 	else:
 		plant.wake(_notes + 5)
@@ -588,18 +648,39 @@ func _follow_wave(delta: float) -> void:
 		if _next_rumble <= 0.0 and time < -BUILD[wave_now] * 0.25 and time > -BUILD[wave_now]:
 			_next_rumble = 0.1
 			_pulse(_palm, lerpf(0.1, 0.4, gathered), 0.1)
-	elif not _thumped:
-		_thumped = true
+		if wave_now == 2:
+			_tremble(time)
+	elif not _dropped:
+		_dropped = true
 		_held_back = false
 		heart.strength = 1.0
 		heart.beat()
-		var player := get_tree().get_first_node_in_group(&"player")
-		if player != null:
-			var hit: Vector2 = [Vector2(0.8, 0.12), Vector2(1.0, 0.15), Vector2(1.0, 0.2)][wave_now - 1]
-			_pulse(player.get(&"left_hand"), hit.x, hit.y)
-			_pulse(player.get(&"right_hand"), hit.x, hit.y)
 		if _sky != null:
 			_sky.set_stage(maxi(_sky_stage(), WAVE_SKY[wave_now]), 9.0)
+	while not _hits.is_empty() and time >= _hits[0][0]:
+		var hit: Array = _hits.pop_front()
+		var player := get_tree().get_first_node_in_group(&"player")
+		if player != null:
+			_pulse(player.get(&"left_hand"), hit[1], hit[2])
+			_pulse(player.get(&"right_hand"), hit[1], hit[2])
+
+
+## Wave 2 gathers: the furled vines shiver on every beat, the nearest first, until all hold still.
+func _tremble(time: float) -> void:
+	var beat := int((time + BUILD[2]) / BEAT)
+	if beat <= _trembled or time > -2.4:
+		return
+	_trembled = beat
+	var from := hearts[1].global_position
+	var vines := _of_kind(LAYERS[2], &"crop_vine")
+	vines.sort_custom(func(a: Plant, b: Plant) -> bool: return a.global_position.distance_squared_to(from) < b.global_position.distance_squared_to(from))
+	for vine: Plant in vines.slice(0, beat):
+		vine.twitch()
+	Sounds.play(self, &"tap", vines[mini(beat, vines.size()) - 1].global_position, 0.7, -6.0, false)
+
+
+func _of_kind(area: StringName, id: StringName) -> Array:
+	return _plants[area].filter(func(plant: Plant) -> bool: return plant.kind.id == id)
 
 
 func _pulse(hand: Node3D, strength: float, seconds: float) -> void:

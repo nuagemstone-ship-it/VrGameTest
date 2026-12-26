@@ -53,6 +53,19 @@ func come_out_for_good() -> void:
 		_light(step, 0.0)
 
 
+## Wave 3: they all slide out dark, and stay for as long as the wave takes and then the usual time.
+func come_out_dark(wave_seconds: float) -> void:
+	for step in _steps:
+		_light(step, wave_seconds + stay)
+		step.slider.tint = DIM
+
+
+## The falling light reached one: it catches and stays lit.
+func catch_light(slider: Slider3D, note: int) -> void:
+	slider.tint = Color.WHITE
+	Sounds.play(self, &"bell", slider.global_position, 0.5 * Sounds.note(note), 0.0, false)
+
+
 func burst(at: Vector3) -> void:
 	for step in _steps:
 		if step.slider.global_position.distance_to(at) < BURST_REACH:
